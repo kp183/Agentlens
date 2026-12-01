@@ -563,3 +563,4 @@ MIT
 Built with ❤️ using FastAPI, Next.js, and PostgreSQL
 
 </div>
+VRG7YF
