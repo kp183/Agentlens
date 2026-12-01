@@ -560,7 +560,6 @@ MIT
 
 <div align="center">
 
-Built with ❤️ using FastAPI, Next.js, and PostgreSQL
-VRG7YF
+Built with ❤️ using FastAPI, Next.js, and PostgreSQLVRG7YF
 </div>
 
