@@ -561,6 +561,6 @@ MIT
 <div align="center">
 
 Built with ❤️ using FastAPI, Next.js, and PostgreSQL
-
-</div>
 VRG7YF
+</div>
+
