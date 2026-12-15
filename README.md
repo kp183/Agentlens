@@ -323,6 +323,19 @@ python examples/pathlayer_demo.py
 
 The demo writes Pathlayer's durable scope to `.pathlayer/state.db`, then reads it after the run with `SQLiteStateStore.read_scope()` and imports it as one AgentLens trace. Set `PATHLAYER_STATE_DB` or `PATHLAYER_SCOPE_ID` to choose a different database path or scope. The generated IDs are stable for that scope, so importing it again does not create another trace or duplicate spans. Configure `AGENTLENS_API_KEY` and `AGENTLENS_BASE_URL` for a non-local AgentLens backend. Pathlayer stores tool arguments and results in its local database; protect that file with the same care as trace data.
 
+### Long-running recovery simulation
+
+Install the optional LangGraph extra, then run the deterministic simulation from the repository root:
+
+```bash
+pip install -e 'packages/python-sdk[langgraph]'
+make recovery-demo
+```
+
+The equivalent direct command is `python examples/long_running_recovery/run_demo.py`. It reconciles 600 fake invoices, times out the fake supplier POST at invoice 412 once, then compares (A) a full restart, (B) LangGraph in-memory checkpoint resume, and (C) checkpoint resume with AgentLens diagnosis. Set `INVOICE_COUNT`, `FAIL_INVOICE`, and `RECOVERY_SEED`, or pass `--count`, `--fail-invoice`, and `--seed`; for example, `python examples/long_running_recovery/run_demo.py --count 12 --fail-invoice 7 --seed 17`.
+
+The report is generated from each run in `examples/long_running_recovery/results/results.md` and `results.json`. Wall time, completed invoices, supplier operation counts, and duplicate operations are measured during that execution. The fake model uses a deterministic simulated budget of 20 input and 5 output tokens per invoice, with cost calculated by AgentLens's `gpt-4o-mini` pricing helper; these are not real model usage or billed costs. The timeout is an ambiguous POST side effect, so the diagnosis asks for human review and warns that idempotency must be verified. AgentLens diagnoses and quantifies the failure; it does not perform recovery.
+
 See [CometAPI integration write-up](docs/cometapi-integration/cometapi-integration-writeup.md) for a real end-to-end example with multi-provider fallback and cost tracking.
 
 ---

@@ -20,3 +20,10 @@
 - The trace autopsy now includes named root-cause/last-success spans, evidence descriptions, wasted time/cost/tokens, and a conservative suggested action. Unknown tool operations are treated as potentially side-effecting; retry guidance is withheld until idempotency is checked.
 - Added JSON and Markdown export routes using the same tenant-scoped trace authorization as detail endpoints. The dashboard panel supports system light/dark variants, loading/empty/error states, and clicking evidence to scroll to the matching span.
 - Theme inspection found the dashboard root currently forces `className="dark"`; the panel has both light and dark utility styles, but the app does not currently expose a light-theme switch.
+
+## 2026-12-16 — Long-running recovery simulation
+
+- Added `examples/long_running_recovery/run_demo.py`: each invoice is one LangGraph node, with an optional in-memory checkpointer. A deterministic fake supplier POST has one ambiguous timeout at the configured invoice; checkpointed runs reuse the same thread and resume from the failed invoice.
+- All three configurations emit AgentLens SDK spans into an in-process capture sink, so the demo runs without an AgentLens server, API key, real LLM, or network call. The diagnosis uses the SDK's deterministic failure helpers and flags the POST as a possible side effect.
+- Operation count and wall time are measured on each actual run. Token counts are simulated as 20 input + 5 output per invoice; the cost uses `calculate_cost("gpt-4o-mini", ...)` and is labeled as simulated in output/docs. Output Markdown and JSON are generated, never checked in as benchmark facts.
+- LangGraph was added to the SDK dev extra for the small-N regression test and remains an optional `langgraph` runtime extra. Run the example with `pip install -e 'packages/python-sdk[langgraph]'` then `make recovery-demo`; override inputs with `INVOICE_COUNT`, `FAIL_INVOICE`, `RECOVERY_SEED` or CLI flags.

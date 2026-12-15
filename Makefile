@@ -1,4 +1,4 @@
-.PHONY: dev migrate migrate-create test lint logs db-shell help
+.PHONY: dev migrate migrate-create test lint logs db-shell recovery-demo help
 
 # Default target
 .DEFAULT_GOAL := help
@@ -10,6 +10,9 @@ dev: ## Start all services with hot reload
 
 logs: ## Follow logs from all services
 	docker compose logs -f
+
+recovery-demo: ## Run the local LangGraph recovery and diagnosis simulation
+	python examples/long_running_recovery/run_demo.py
 
 ##@ Database
 
