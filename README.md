@@ -342,11 +342,11 @@ To open real timeout and stopped traces in the local dashboard, use PowerShell f
 
 ```powershell
 $env:POSTGRES_HOST_PORT = "5433"
-docker compose -p agentlens-demo up --build -d
+docker compose -p agentlens-dashboard up --build -d
 python examples/seed_failure_traces.py
 ```
 
-The seed script waits for `/health`, writes both traces through `/v1/ingest` using local-mode auth, then prints dashboard deep links and the timeout trace's Markdown export URL. Open the timeout URL to inspect its `TIMEOUT` diagnosis and POST idempotency warning; open the stopped URL to inspect its guardrail stop report. Stop the isolated stack with `docker compose -p agentlens-demo down`.
+The seed script waits for `/health`, writes both traces through `/v1/ingest` using local-mode auth, then prints dashboard deep links and the timeout trace's Markdown export URL. Open the timeout URL to inspect its `TIMEOUT` diagnosis and POST idempotency warning; open the stopped URL to inspect its guardrail stop report. Stop the isolated stack with `docker compose -p agentlens-dashboard down`.
 
 See [CometAPI integration write-up](docs/cometapi-integration/cometapi-integration-writeup.md) for a real end-to-end example with multi-provider fallback and cost tracking.
 

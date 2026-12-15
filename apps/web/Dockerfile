@@ -8,7 +8,7 @@ COPY package.json package-lock.json ./
 
 RUN npm ci
 
-# Source is mounted as a volume at runtime for hot reload
+# Include source in the image so the documented Compose stack starts without a large Windows bind mount.
 COPY . .
 
 CMD ["npm", "run", "dev"]
