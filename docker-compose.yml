@@ -17,6 +17,48 @@ services:
       timeout: 5s
       retries: 5
 
+  # Isolated, disposable database used by `docker compose --profile test run api-test`.
+  postgres-test:
+    image: postgres:16-alpine
+    profiles: ["test"]
+    environment:
+      POSTGRES_USER: agentlens_test
+      POSTGRES_PASSWORD: agentlens_test
+      POSTGRES_DB: agentlens_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentlens_test -d agentlens_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  redis-test:
+    image: redis:7-alpine
+    profiles: ["test"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  api-test:
+    profiles: ["test"]
+    image: agentlens-api-test:local
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    working_dir: /app
+    command: ["python", "scripts/run_test_checks.py"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agentlens_test:agentlens_test@postgres-test:5432/agentlens_test
+      REDIS_URL: redis://redis-test:6379/0
+      LOCAL_MODE: "true"
+      ENVIRONMENT: test
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+      redis-test:
+        condition: service_healthy
+
   # ── Redis 7 ──────────────────────────────────────────────────────────────────
   redis:
     image: redis:7

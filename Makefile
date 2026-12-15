@@ -1,4 +1,4 @@
-.PHONY: dev migrate migrate-create test lint logs db-shell recovery-demo help
+.PHONY: dev migrate migrate-create test test-api lint logs db-shell recovery-demo help
 
 # Default target
 .DEFAULT_GOAL := help
@@ -30,6 +30,9 @@ db-shell: ## Open a psql shell in the postgres container
 test: ## Run all tests (API + SDK)
 	docker compose exec api pytest apps/api/tests/ -v
 	docker compose exec api pytest packages/python-sdk/tests/ -v
+
+test-api: ## Build an isolated test DB, verify migration 002, and run the API suite
+	docker compose --profile test run --build --rm api-test
 
 lint: ## Run ruff linter and format check
 	docker compose exec api ruff check apps/api/ packages/python-sdk/

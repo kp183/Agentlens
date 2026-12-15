@@ -27,3 +27,10 @@
 - All three configurations emit AgentLens SDK spans into an in-process capture sink, so the demo runs without an AgentLens server, API key, real LLM, or network call. The diagnosis uses the SDK's deterministic failure helpers and flags the POST as a possible side effect.
 - Operation count and wall time are measured on each actual run. Token counts are simulated as 20 input + 5 output per invoice; the cost uses `calculate_cost("gpt-4o-mini", ...)` and is labeled as simulated in output/docs. Output Markdown and JSON are generated, never checked in as benchmark facts.
 - LangGraph was added to the SDK dev extra for the small-N regression test and remains an optional `langgraph` runtime extra. Run the example with `pip install -e 'packages/python-sdk[langgraph]'` then `make recovery-demo`; override inputs with `INVOICE_COUNT`, `FAIL_INVOICE`, `RECOVERY_SEED` or CLI flags.
+
+## 2026-12-16 — Isolated API test database
+
+- Compose development credentials are `agentlens` / `agentlens` / `agentlens`; the previous host test command accidentally connected to an unrelated local PostgreSQL service on port 5432. `.env.example` points at the Compose hostname `postgres`.
+- Added profile-only `postgres-test`, `redis-test`, and `api-test` services. `docker compose --profile test run --build --rm api-test` starts an isolated test database and runs `scripts/run_test_checks.py`; it never targets the development database.
+- The runner resets only `agentlens_test`, creates legacy trace/span rows at migration 001, tests 002 upgrade/downgrade/upgrade and stopped-to-error downgrade behavior, cleans fixture rows, then runs pytest.
+- Added an endpoint test proving a user from tenant A receives 403 for tenant B's failure-analysis report. README and Makefile document the single command.

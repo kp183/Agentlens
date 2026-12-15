@@ -522,7 +522,17 @@ All responses follow the envelope format: `{"data": ..., "meta": {...}}`
 
 ## 🧪 Testing & Quality
 
-The test suite includes **59 backend tests** and **29 SDK tests** (88 total) spanning four testing strategies:
+The API and SDK suites cover unit, integration, property, and schema checks.
+
+### Run the complete API suite with its isolated test database
+
+From the repository root, run:
+
+```bash
+docker compose --profile test run --build --rm api-test
+```
+
+Compose starts disposable PostgreSQL and Redis test services, validates migration 002 against pre-existing trace and span rows, then runs the full API suite. The test database uses `agentlens_test` credentials on the internal Compose network and does not share the development database volume. Re-running the command resets only that dedicated test database.
 
 ```bash
 # Run everything

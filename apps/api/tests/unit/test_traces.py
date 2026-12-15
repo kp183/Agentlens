@@ -152,6 +152,34 @@ def test_get_trace_cross_org_returns_403() -> None:
     assert resp.status_code in (403, 404)
 
 
+def test_tenant_cannot_read_another_tenants_failure_analysis() -> None:
+    """A trace ID from another tenant cannot disclose its failure report."""
+    from app.middleware.auth import require_clerk_user
+    from app.database import get_db
+
+    tenant_a_user = _make_user()
+    tenant_b_project = _make_project()
+    tenant_b_trace = _make_trace(tenant_b_project.id)
+
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            MagicMock(scalar_one_or_none=MagicMock(return_value=tenant_b_trace)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=tenant_b_project)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=None)),
+        ]
+    )
+    app.dependency_overrides[require_clerk_user] = lambda: tenant_a_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+
+    with _test_client() as client:
+        response = client.get(f"/v1/traces/{tenant_b_trace.id}/failure-analysis")
+
+    assert response.status_code == 403
+    assert "Access denied" in response.text
+    assert mock_db.execute.await_count == 3
+
+
 # ---------------------------------------------------------------------------
 # GET /v1/traces/{trace_id} — 404 when trace not found
 # ---------------------------------------------------------------------------
