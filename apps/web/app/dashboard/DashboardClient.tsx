@@ -13,7 +13,8 @@ import {
   SpanNode,
   Span,
   TraceDiffResult,
-  SpanDiff
+  SpanDiff,
+  FailureAnalysis,
 } from "@/lib/api";
 import { isSpanRunning, formatDuration, getGanttMetrics } from "@/lib/span-utils";
 import { 
@@ -93,6 +94,7 @@ export default function DashboardPage() {
 
   // Selected Span in inspector
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
+  const spanElements = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Trace Diff state
   const [showDiffModal, setShowDiffModal] = useState(false);
@@ -301,6 +303,18 @@ export default function DashboardPage() {
     enabled: !!activeTraceId,
   });
 
+  const { data: failureAnalysis, isLoading: failureAnalysisLoading, isError: failureAnalysisError } = useQuery<FailureAnalysis | null>({
+    queryKey: ["failureAnalysis", activeTraceId],
+    queryFn: async () => {
+      const token = await getToken();
+      if (!token) throw new Error("No authorization token");
+      const response = await api.getFailureAnalysis(activeTraceId!, token);
+      return response.data;
+    },
+    enabled: !!activeTraceId && !!traceDetail,
+    refetchInterval: traceDetail?.status === "running" ? 10000 : false,
+  });
+
   // Real-time WebSocket connection for running traces
   useEffect(() => {
     if (!activeTraceId || !traceDetail || traceDetail.status !== "running") {
@@ -468,6 +482,27 @@ export default function DashboardPage() {
     return flatResult;
   }, [traceSpansData, wsSpans]);
   const selectedSpanObj = flatSpanNodes.find(node => node.span.id === selectedSpanId)?.span || flatSpanNodes[0]?.span;
+
+  const focusSpan = (spanId: string) => {
+    setSelectedSpanId(spanId);
+    window.requestAnimationFrame(() => {
+      spanElements.current[spanId]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+  };
+
+  const downloadAutopsy = async (format: "json" | "markdown") => {
+    const token = await getToken();
+    if (!token || !activeTraceId) return;
+    const blob = await api.exportFailureAnalysis(activeTraceId, token, format);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `agentlens-failure-${activeTraceId}.${format === "markdown" ? "md" : "json"}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   // Selected Span tab
   const [inspectorTab, setInspectorTab] = useState<"input" | "output" | "llm" | "tool" | "error" | "metadata">("input");
@@ -1213,6 +1248,68 @@ al.instrument_openai()`}
                 </div>
               </div>
 
+              {/* Failure Autopsy */}
+              <section className="mx-8 my-4 max-h-64 shrink-0 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" aria-labelledby="failure-autopsy-title">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 id="failure-autopsy-title" className="text-sm font-bold">Failure autopsy</h3>
+                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">Rule-based trace diagnosis and conservative next step</p>
+                  </div>
+                  {failureAnalysis && (
+                    <div className="flex gap-2">
+                      <button onClick={() => void downloadAutopsy("markdown")} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Export Markdown</button>
+                      <button onClick={() => void downloadAutopsy("json")} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Export JSON</button>
+                    </div>
+                  )}
+                </div>
+                {failureAnalysisLoading ? (
+                  <div className="flex items-center gap-2 py-3 text-xs text-slate-600 dark:text-slate-400"><Loader2 className="h-4 w-4 animate-spin" />Loading failure analysis…</div>
+                ) : failureAnalysisError ? (
+                  <p className="py-2 text-xs text-rose-600 dark:text-rose-300">Failure analysis could not be loaded.</p>
+                ) : !failureAnalysis ? (
+                  <p className="py-2 text-xs text-slate-600 dark:text-slate-400">No failure evidence recorded for this trace.</p>
+                ) : (
+                  <div className="space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full border border-rose-300 bg-rose-50 px-2.5 py-1 font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">{failureAnalysis.category.replace(/_/g, " ")}</span>
+                      <span className="text-slate-600 dark:text-slate-400">Root cause:</span>
+                      <button onClick={() => focusSpan(failureAnalysis.root_cause_span_id)} className="font-semibold text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-200">{failureAnalysis.root_cause_span.name}</button>
+                      <span className="font-mono text-[10px] text-slate-500">{failureAnalysis.root_cause_span_id.slice(0, 8)}</span>
+                      {failureAnalysis.last_successful_span && (
+                        <span className="ml-auto text-slate-600 dark:text-slate-400">Last success: <button onClick={() => focusSpan(failureAnalysis.last_successful_span!.id)} className="font-semibold underline underline-offset-2">{failureAnalysis.last_successful_span.name}</button></span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Wasted cost</span><b>{formatCost(failureAnalysis.wasted_cost_usd)}</b></div>
+                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Wasted tokens</span><b>{failureAnalysis.wasted_tokens.toLocaleString()}</b></div>
+                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Time lost</span><b>{formatDuration({ started_at: "", ended_at: "", duration_ms: failureAnalysis.time_lost_ms, status: "error" })}</b></div>
+                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Spent before failure</span><b>{failureAnalysis.tokens_spent.toLocaleString()} tokens · {formatCost(failureAnalysis.cost_spent_usd)}</b></div>
+                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Repeated operations</span><b>{failureAnalysis.repeated_operations}</b></div>
+                    </div>
+
+                    <div className="grid gap-3 md:grid-cols-[1fr_auto]">
+                      <div>
+                        <p className="mb-1 font-bold text-slate-800 dark:text-slate-200">Evidence</p>
+                        <ul className="space-y-1 text-slate-700 dark:text-slate-300">
+                          {failureAnalysis.evidence.map((item) => (
+                            <li key={item.span_id}>
+                              <button onClick={() => focusSpan(item.span_id)} className="font-mono text-indigo-700 underline underline-offset-2 dark:text-indigo-300">{item.name}</button>
+                              <span className="ml-1">{item.description}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="max-w-sm rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
+                        <p className="font-bold">Suggested action: {failureAnalysis.suggested_action.replace(/_/g, " ")}</p>
+                        <p className="mt-1">{failureAnalysis.suggested_action_reason}</p>
+                        {failureAnalysis.side_effect_risk && <p className="mt-2 font-semibold">Verify idempotency before retrying this tool call.</p>}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </section>
+
               {/* Split Screen Panel for Gantt Tree and Inspector */}
               <div className="flex-1 flex overflow-hidden">
                 
@@ -1228,6 +1325,7 @@ al.instrument_openai()`}
                       return (
                         <div
                           key={span.id}
+                          ref={(element) => { spanElements.current[span.id] = element; }}
                           onClick={() => setSelectedSpanId(span.id)}
                           className={`group flex flex-col p-3 rounded-xl border cursor-pointer transition ${
                             span.status === "error" || span.status === "stopped"
@@ -1237,7 +1335,7 @@ al.instrument_openai()`}
                               : isSelected 
                               ? "bg-indigo-600/10 border-indigo-500/40 text-indigo-200" 
                               : "bg-slate-900/30 border-slate-900 hover:border-slate-800 text-slate-300"
-                          }`}
+                          } ${span.id === failureAnalysis?.root_cause_span_id ? "ring-2 ring-cyan-400/70" : ""}`}
                         >
                           <div className="flex items-center justify-between">
                             {/* Span Name and Indentation depth */}

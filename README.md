@@ -444,6 +444,8 @@ For complete details on data transmission and sanitization guarantees, see [Priv
 
 `GET /v1/traces/{trace_id}/failure-analysis` returns a deterministic report for failed or stopped traces. The response includes `category`, `root_cause_span_id`, `evidence_span_ids`, `last_successful_span_id`, token and cost totals, repeated-operation counts, and elapsed time. It returns `data: null` when there is no failure evidence. The endpoint uses the same Clerk authentication and project access checks as trace detail.
 
+The report also includes a named root-cause span, human-readable evidence, `time_lost_ms`, side-effect risk, and a suggested action with a reason. `GET /v1/traces/{trace_id}/failure-analysis/export?format=markdown` downloads an incident report; `format=json` downloads the structured report. A tool call that may have changed external state leads to human review with an idempotency check before retry.
+
 Categories are `TIMEOUT`, `RATE_LIMIT`, `INVALID_TOOL_ARGS`, `MODEL_ERROR`, `LOOP_DETECTED`, `REPEATED_TOOL_CALL`, `EXTERNAL_DEPENDENCY`, `STOPPED`, and `UNKNOWN`. Unknown evidence stays `UNKNOWN` rather than relying on a model guess. Tool repetition detection defaults to three identical calls (`FAILURE_REPEAT_THRESHOLD`); sequence-cycle detection defaults to two cycles (`FAILURE_CYCLE_REPEAT_THRESHOLD`).
 
 | Method | Endpoint | Auth | Description |

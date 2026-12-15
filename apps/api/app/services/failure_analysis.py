@@ -75,17 +75,17 @@ def _normalized(value: Any) -> str:
         return str(value)
 
 
-def _detect_repeats(spans: list[Any], threshold: int, cycle_threshold: int) -> tuple[list[str], list[str]]:
+def _detect_repeats(
+    spans: list[Any], threshold: int, cycle_threshold: int
+) -> tuple[list[str], list[str], list[str]]:
     tool_calls: dict[tuple[str, str], list[Any]] = defaultdict(list)
     for span in spans:
         if _get(span, "span_type") == "tool":
             name = _get(span, "tool_name") or _get(span, "name") or ""
             tool_calls[(str(name), _normalized(_get(span, "input")))].append(span)
-    repeated_ids = [
-        str(_get(item, "id"))
-        for calls in tool_calls.values() if len(calls) >= threshold
-        for item in calls[1:]
-    ]
+    repeated_groups = [calls for calls in tool_calls.values() if len(calls) >= threshold]
+    repeated_ids = [str(item_id) for calls in repeated_groups for item_id in (_get(s, "id") for s in calls[1:])]
+    repeated_evidence_ids = [str(_get(s, "id")) for calls in repeated_groups for s in calls]
 
     sequence = [str(_get(s, "name") or "") for s in spans]
     cycle_ids: list[str] = []
@@ -97,7 +97,7 @@ def _detect_repeats(spans: list[Any], threshold: int, cycle_threshold: int) -> t
         if sequence[-size * cycle_threshold:-size] == tail * (cycle_threshold - 1):
             cycle_ids = [str(_get(s, "id")) for s in spans[-size * cycle_threshold:]]
             break
-    return repeated_ids, cycle_ids
+    return repeated_ids, cycle_ids, repeated_evidence_ids
 
 
 def _epoch(value: Any) -> float | None:
@@ -123,7 +123,7 @@ def analyze_failure(
     if not ordered:
         return None
     terminal = [s for s in ordered if _get(s, "status") in ("error", "stopped")]
-    repeated_ids, cycle_ids = _detect_repeats(
+    repeated_ids, cycle_ids, repeated_evidence_ids = _detect_repeats(
         ordered, max(2, repeat_threshold), max(2, cycle_repeat_threshold)
     )
     if not terminal and not repeated_ids and not cycle_ids:
@@ -147,14 +147,132 @@ def analyze_failure(
     return {
         "category": category.value,
         "root_cause_span_id": str(_get(cause, "id")),
-        "evidence_span_ids": list(dict.fromkeys([str(_get(cause, "id")), *repeated_ids, *cycle_ids])),
+        "evidence_span_ids": list(dict.fromkeys([str(_get(cause, "id")), *repeated_evidence_ids, *cycle_ids])),
         "last_successful_span_id": next((str(_get(s, "id")) for s in reversed(prior) if _get(s, "status") == "success"), None),
         "tokens_spent": sum(tokens(s) for s in prior),
         "cost_spent_usd": round(sum(cost(s) for s in prior), 6),
         "wasted_tokens": sum(tokens(s) for s in wasted),
         "wasted_cost_usd": round(sum(cost(s) for s in wasted), 6),
+        "time_lost_ms": sum(int(_get(s, "duration_ms") or 0) for s in wasted),
         "time_elapsed_ms": max(0, int(((cutoff_epoch or 0) - (_epoch(_get(ordered[0], "started_at")) or cutoff_epoch or 0)) * 1000)),
         "repeated_operations": len(repeated_ids),
         "repeat_threshold": max(2, repeat_threshold),
         "cycle_repeat_threshold": max(2, cycle_repeat_threshold),
     }
+
+
+def _may_have_side_effects(span: Any) -> bool:
+    if _get(span, "span_type") != "tool":
+        return False
+    name = str(_get(span, "tool_name") or _get(span, "name") or "").lower()
+    input_data = _get(span, "input")
+    method = ""
+    if isinstance(input_data, dict):
+        method = str(input_data.get("method", "")).upper()
+    if method in {"POST", "PUT", "PATCH", "DELETE"}:
+        return True
+    if any(word in name for word in ("write", "create", "update", "delete", "insert", "post", "put", "patch", "send", "submit", "purchase", "charge", "transfer", "commit", "execute")):
+        return True
+    if any(word in name for word in ("read", "get", "list", "search", "fetch", "lookup", "query")):
+        return False
+    # A tool with no explicit read-only signal may have performed a side effect.
+    return True
+
+
+def _suggest_action(category: str, side_effect_risk: bool) -> tuple[str, str]:
+    if category == FailureCategory.STOPPED.value:
+        reason = "A guardrail deliberately stopped this run; review its reason before starting a new run."
+        if side_effect_risk:
+            reason += " Verify idempotency before repeating the tool action."
+        return "STOP", reason
+    if category in {FailureCategory.REPEATED_TOOL_CALL.value, FailureCategory.LOOP_DETECTED.value}:
+        return "STOP", "The trace contains a repeated call or span cycle; stop and correct the loop before resuming."
+    if side_effect_risk:
+        return "HUMAN_REVIEW", "The failing tool may have changed external state; verify its outcome and idempotency before any retry."
+    if category == FailureCategory.INVALID_TOOL_ARGS.value:
+        return "FIX_INPUT", "Correct the recorded tool arguments or schema before rerunning the step."
+    if category in {FailureCategory.TIMEOUT.value, FailureCategory.RATE_LIMIT.value, FailureCategory.EXTERNAL_DEPENDENCY.value}:
+        return "WAIT_FOR_DEPENDENCY", "Wait for the dependency or rate limit to clear, then resume from a verified checkpoint."
+    if category == FailureCategory.MODEL_ERROR.value:
+        return "RETRY", "Retry the model request after confirming earlier tool effects will not be replayed."
+    return "HUMAN_REVIEW", "The available evidence does not identify a safe automatic next step."
+
+
+def build_failure_report(analysis: dict[str, Any] | None, spans: Iterable[Any]) -> dict[str, Any] | None:
+    """Enrich the calculation with root-cause details and conservative guidance."""
+    if analysis is None:
+        return None
+    spans_by_id = {str(_get(span, "id")): span for span in spans}
+    cause = spans_by_id.get(analysis["root_cause_span_id"])
+    if cause is None:
+        return analysis
+
+    category = analysis["category"]
+    side_effect_risk = _may_have_side_effects(cause)
+    action, action_reason = _suggest_action(category, side_effect_risk)
+    evidence = []
+    repeated_ids = set(analysis["evidence_span_ids"]) - {analysis["root_cause_span_id"]}
+    for span_id in analysis["evidence_span_ids"]:
+        span = spans_by_id.get(span_id)
+        if span is None:
+            continue
+        if span_id == analysis["root_cause_span_id"]:
+            message = _get(span, "error_message") or _get(span, "error_type") or f"Root cause category: {category}"
+            description = str(message)
+        elif span_id in repeated_ids and _get(span, "span_type") == "tool":
+            description = f"Repeated {(_get(span, 'tool_name') or _get(span, 'name') or 'tool')} call with identical arguments."
+        else:
+            description = "Included in the repeating span sequence."
+        evidence.append({"span_id": span_id, "name": _get(span, "name"), "description": description})
+
+    last_success = spans_by_id.get(analysis["last_successful_span_id"])
+    return {
+        **analysis,
+        "root_cause_span": {
+            "id": analysis["root_cause_span_id"],
+            "name": _get(cause, "name"),
+            "span_type": _get(cause, "span_type"),
+            "status": _get(cause, "status"),
+            "error_type": _get(cause, "error_type"),
+            "error_message": _get(cause, "error_message"),
+        },
+        "last_successful_span": (
+            {"id": analysis["last_successful_span_id"], "name": _get(last_success, "name")}
+            if last_success is not None
+            else None
+        ),
+        "evidence": evidence,
+        "side_effect_risk": side_effect_risk,
+        "suggested_action": action,
+        "suggested_action_reason": action_reason,
+    }
+
+
+def failure_report_markdown(trace: Any, report: dict[str, Any] | None) -> str:
+    """Render an autopsy as a concise Markdown incident report."""
+    if report is None:
+        return f"# Failure autopsy\n\nTrace `{_get(trace, 'id')}` has no recorded failure.\n"
+    lines = [
+        "# Failure autopsy",
+        "",
+        f"- Trace: `{_get(trace, 'id')}`",
+        f"- Name: {_get(trace, 'name') or 'Untitled trace'}",
+        f"- Category: **{report['category']}**",
+        f"- Root cause: {report['root_cause_span']['name']} (`{report['root_cause_span_id']}`)",
+        f"- Last successful span: `{report['last_successful_span_id'] or 'none'}`",
+        f"- Tokens spent before failure: {report['tokens_spent']}",
+        f"- Cost spent before failure: ${report['cost_spent_usd']:.6f}",
+        f"- Wasted tokens: {report['wasted_tokens']}",
+        f"- Wasted cost: ${report['wasted_cost_usd']:.6f}",
+        f"- Time elapsed: {report['time_elapsed_ms']} ms",
+        f"- Time lost to repeated operations: {report['time_lost_ms']} ms",
+        f"- Repeated operations: {report['repeated_operations']}",
+        "",
+        f"## Suggested action: {report['suggested_action']}",
+        "",
+        report["suggested_action_reason"],
+        "",
+        "## Evidence",
+    ]
+    lines.extend(f"- `{item['span_id']}` **{item['name']}** — {item['description']}" for item in report["evidence"])
+    return "\n".join(lines) + "\n"

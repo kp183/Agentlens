@@ -44,7 +44,7 @@ def test_repeated_tool_calls_quantify_waste_and_find_last_success():
     assert report["wasted_cost_usd"] == 0.4
     assert report["wasted_tokens"] == 40
     assert report["repeated_operations"] == 2
-    assert report["evidence_span_ids"] == ["4", "2", "3"]
+    assert report["evidence_span_ids"] == ["4", "1", "2", "3"]
 
 
 def test_repeated_calls_without_explicit_error_are_classified():
@@ -59,3 +59,25 @@ def test_repeating_span_cycle_is_classified():
 
 def test_successful_trace_has_no_failure_report():
     assert analyze_failure([_span(1, "done", span_type="custom")]) is None
+
+
+def test_autopsy_warns_before_retrying_side_effecting_tool():
+    from app.services.failure_analysis import build_failure_report
+
+    cause = _span(2, "submit_invoice", "error", span_type="tool", error_type="TimeoutError", input={"invoice": 3, "method": "POST"})
+    report = build_failure_report(analyze_failure([cause]), [cause])
+    assert report["side_effect_risk"] is True
+    assert report["suggested_action"] == "HUMAN_REVIEW"
+    assert "idempotency" in report["suggested_action_reason"]
+
+
+def test_markdown_export_has_incident_summary_and_empty_state():
+    from app.services.failure_analysis import build_failure_report, failure_report_markdown
+
+    cause = _span(1, "llm", "error", span_type="llm", error_type="ProviderError", error_message="provider rejected request")
+    report = build_failure_report(analyze_failure([cause]), [cause])
+    markdown = failure_report_markdown({"id": "trace-1", "name": "Invoice run"}, report)
+    assert "Failure autopsy" in markdown
+    assert "Invoice run" in markdown
+    assert "## Suggested action: RETRY" in markdown
+    assert "no recorded failure" in failure_report_markdown({"id": "trace-2"}, None)

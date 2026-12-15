@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +24,7 @@ from app.models.span import Span
 from app.models.user import User
 from app.schemas.traces import PaginatedResponse, SpanNode, TraceDetail, TraceListItem
 from app.services.traces import decode_cursor, diff_traces, get_span_tree, get_trace, list_traces
-from app.services.failure_analysis import analyze_failure
+from app.services.failure_analysis import analyze_failure, build_failure_report, failure_report_markdown
 from app.config import get_settings
 
 router = APIRouter(prefix="/v1", tags=["traces"])
@@ -185,12 +186,51 @@ async def get_failure_analysis_endpoint(
     spans_result = await db.execute(
         select(Span).where(Span.trace_id == trace_id).order_by(Span.started_at, Span.id)
     )
+    spans = spans_result.scalars().all()
     analysis = analyze_failure(
-        spans_result.scalars().all(),
+        spans,
         repeat_threshold=get_settings().failure_repeat_threshold,
         cycle_repeat_threshold=get_settings().failure_cycle_repeat_threshold,
     )
-    return {"data": analysis, "meta": {}}
+    report = build_failure_report(analysis, spans)
+    return {"data": report, "meta": {}}
+
+
+@router.get("/traces/{trace_id}/failure-analysis/export")
+async def export_failure_analysis_endpoint(
+    trace_id: uuid.UUID,
+    format: str = Query(default="json", pattern="^(json|markdown)$"),
+    user: User = Depends(require_clerk_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Download the same autopsy content as JSON or a Markdown incident report."""
+    from app.models.trace import Trace
+
+    result = await db.execute(select(Trace).where(Trace.id == trace_id))
+    trace = result.scalar_one_or_none()
+    if not trace:
+        raise NotFoundError("Trace not found")
+    await _assert_project_access(db, trace.project_id, user.id)
+    spans_result = await db.execute(
+        select(Span).where(Span.trace_id == trace_id).order_by(Span.started_at, Span.id)
+    )
+    spans = spans_result.scalars().all()
+    analysis = analyze_failure(
+        spans,
+        repeat_threshold=get_settings().failure_repeat_threshold,
+        cycle_repeat_threshold=get_settings().failure_cycle_repeat_threshold,
+    )
+    report = build_failure_report(analysis, spans)
+    if format == "markdown":
+        return Response(
+            content=failure_report_markdown(trace, report),
+            media_type="text/markdown",
+            headers={"Content-Disposition": f'attachment; filename="failure-{trace_id}.md"'},
+        )
+    return JSONResponse(
+        content={"data": report, "meta": {}},
+        headers={"Content-Disposition": f'attachment; filename="failure-{trace_id}.json"'},
+    )
 
 
 def _count_nodes(nodes: list[SpanNode]) -> int:

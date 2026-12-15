@@ -14,3 +14,9 @@
 - `agentlens.importers.pathlayer.import_pathlayer_state` creates stable UUID5 trace/span ids from the state key and event IDs/tick indices. Re-imports are idempotent with AgentLens ingestion's existing span-ID conflict behavior.
 - Pathlayer is an optional `pathlayer` extra (also installed in the SDK dev extra for the fixture-based importer tests); it is not an SDK runtime dependency.
 - The demo now persists one durable Pathlayer scope and imports it after the run. Pathlayer state includes raw tool args/results and should be protected like trace data.
+
+## 2026-12-16 — Failure autopsy panel
+
+- The trace autopsy now includes named root-cause/last-success spans, evidence descriptions, wasted time/cost/tokens, and a conservative suggested action. Unknown tool operations are treated as potentially side-effecting; retry guidance is withheld until idempotency is checked.
+- Added JSON and Markdown export routes using the same tenant-scoped trace authorization as detail endpoints. The dashboard panel supports system light/dark variants, loading/empty/error states, and clicking evidence to scroll to the matching span.
+- Theme inspection found the dashboard root currently forces `className="dark"`; the panel has both light and dark utility styles, but the app does not currently expose a light-theme switch.
