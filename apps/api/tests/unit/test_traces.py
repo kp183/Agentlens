@@ -91,6 +91,9 @@ def test_cursor_decode_invalid_raises() -> None:
 # ---------------------------------------------------------------------------
 
 def test_list_traces_requires_auth() -> None:
+    from app.database import get_db
+
+    app.dependency_overrides[get_db] = lambda: AsyncMock()
     with _test_client() as client:
         resp = client.get("/v1/traces", params={"project_id": str(uuid.uuid4())})
     assert resp.status_code == 401
@@ -176,7 +179,10 @@ def test_tenant_cannot_read_another_tenants_failure_analysis() -> None:
         response = client.get(f"/v1/traces/{tenant_b_trace.id}/failure-analysis")
 
     assert response.status_code == 403
-    assert "Access denied" in response.text
+    response_body = response.json()
+    assert response_body["error"]["message"] == "Access denied to this project"
+    assert "data" not in response_body
+    assert "TIMEOUT" not in response.text
     assert mock_db.execute.await_count == 3
 
 

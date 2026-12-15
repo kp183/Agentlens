@@ -3,10 +3,10 @@ FROM node:20-slim
 
 WORKDIR /app
 
-# Copy package manifest first for layer caching
-COPY package.json .
+# Copy manifests first for reproducible, cached dependency installation.
+COPY package.json package-lock.json ./
 
-RUN npm install
+RUN npm ci
 
 # Source is mounted as a volume at runtime for hot reload
 COPY . .

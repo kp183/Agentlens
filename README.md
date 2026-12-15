@@ -336,6 +336,18 @@ The equivalent direct command is `python examples/long_running_recovery/run_demo
 
 The report is generated from each run in `examples/long_running_recovery/results/results.md` and `results.json`. Wall time, completed invoices, supplier operation counts, and duplicate operations are measured during that execution. The fake model uses a deterministic simulated budget of 20 input and 5 output tokens per invoice, with cost calculated by AgentLens's `gpt-4o-mini` pricing helper; these are not real model usage or billed costs. The timeout is an ambiguous POST side effect, so the diagnosis asks for human review and warns that idempotency must be verified. AgentLens diagnoses and quantifies the failure; it does not perform recovery.
 
+### Seed dashboard examples
+
+To open real timeout and stopped traces in the local dashboard, use PowerShell from the repository root. The alternate host port avoids conflicts with a local PostgreSQL installation:
+
+```powershell
+$env:POSTGRES_HOST_PORT = "5433"
+docker compose -p agentlens-demo up --build -d
+python examples/seed_failure_traces.py
+```
+
+The seed script waits for `/health`, writes both traces through `/v1/ingest` using local-mode auth, then prints dashboard deep links and the timeout trace's Markdown export URL. Open the timeout URL to inspect its `TIMEOUT` diagnosis and POST idempotency warning; open the stopped URL to inspect its guardrail stop report. Stop the isolated stack with `docker compose -p agentlens-demo down`.
+
 See [CometAPI integration write-up](docs/cometapi-integration/cometapi-integration-writeup.md) for a real end-to-end example with multi-provider fallback and cost tracking.
 
 ---

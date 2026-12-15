@@ -34,3 +34,7 @@
 - Added profile-only `postgres-test`, `redis-test`, and `api-test` services. `docker compose --profile test run --build --rm api-test` starts an isolated test database and runs `scripts/run_test_checks.py`; it never targets the development database.
 - The runner resets only `agentlens_test`, creates legacy trace/span rows at migration 001, tests 002 upgrade/downgrade/upgrade and stopped-to-error downgrade behavior, cleans fixture rows, then runs pytest.
 - Added an endpoint test proving a user from tenant A receives 403 for tenant B's failure-analysis report. README and Makefile document the single command.
+- The tenant test checks the error envelope contains no `data`, exposes no diagnosis category, and performs no span query after membership denial.
+- Development startup migrations now use FastAPI lifespan instead of deprecated `on_event`; the test fixture installs an empty lifespan so tests keep startup side effects disabled. API test dependencies install Starlette's preferred `httpx2` client.
+- Added `examples/seed_failure_traces.py` and a documented PowerShell flow for a timeout POST trace with a prior success and a stopped guardrail trace. `POSTGRES_HOST_PORT` is configurable to avoid a local port 5432 collision.
+- The web Docker build now excludes host `node_modules`/`.next` via `.dockerignore` and uses `npm ci` from the committed lockfile; the prior build copied a 137 MB Windows dependency tree and ran unlocked `npm install` in Linux.
