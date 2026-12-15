@@ -311,6 +311,18 @@ No API key? Run the offline demo: `python examples/offline_demo.py`.
 
 For production deployment and multi-tenant authentication using Clerk, see [docs/production-setup.md](docs/production-setup.md).
 
+### Import a Pathlayer run
+
+Install the optional importer extra and start the local AgentLens stack:
+
+```bash
+pip install -e 'packages/python-sdk[pathlayer]'
+docker compose up --build
+python examples/pathlayer_demo.py
+```
+
+The demo writes Pathlayer's durable scope to `.pathlayer/state.db`, then reads it after the run with `SQLiteStateStore.read_scope()` and imports it as one AgentLens trace. Set `PATHLAYER_STATE_DB` or `PATHLAYER_SCOPE_ID` to choose a different database path or scope. The generated IDs are stable for that scope, so importing it again does not create another trace or duplicate spans. Configure `AGENTLENS_API_KEY` and `AGENTLENS_BASE_URL` for a non-local AgentLens backend. Pathlayer stores tool arguments and results in its local database; protect that file with the same care as trace data.
+
 See [CometAPI integration write-up](docs/cometapi-integration/cometapi-integration-writeup.md) for a real end-to-end example with multi-provider fallback and cost tracking.
 
 ---
