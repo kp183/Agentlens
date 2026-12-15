@@ -28,7 +28,7 @@ export interface Trace {
   id: string;
   project_id: string;
   name: string;
-  status: "running" | "success" | "error";
+  status: "running" | "success" | "error" | "stopped";
   started_at: string;
   ended_at?: string;
   duration_ms?: number;
@@ -49,7 +49,7 @@ export interface Span {
   parent_span_id?: string;
   name: string;
   span_type: string;
-  status: "running" | "success" | "error";
+  status: "running" | "success" | "error" | "stopped";
   started_at: string;
   ended_at?: string;
   duration_ms?: number;

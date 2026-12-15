@@ -22,7 +22,7 @@ class SpanPayload(BaseModel):
     # Classification
     name: str = Field(..., min_length=1, max_length=500)
     span_type: Literal["llm", "tool", "agent", "custom"]
-    status: Literal["running", "success", "error"]
+    status: Literal["running", "success", "error", "stopped"]
 
     # Timing
     started_at: datetime

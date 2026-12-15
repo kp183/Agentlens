@@ -19,9 +19,12 @@ from app.exceptions import AuthorizationError, NotFoundError
 from app.middleware.auth import require_clerk_user
 from app.models.org import OrgMember
 from app.models.project import Project
+from app.models.span import Span
 from app.models.user import User
 from app.schemas.traces import PaginatedResponse, SpanNode, TraceDetail, TraceListItem
 from app.services.traces import decode_cursor, diff_traces, get_span_tree, get_trace, list_traces
+from app.services.failure_analysis import analyze_failure
+from app.config import get_settings
 
 router = APIRouter(prefix="/v1", tags=["traces"])
 
@@ -163,6 +166,31 @@ async def get_spans_endpoint(
     tree = await get_span_tree(db, trace_id)
     total = _count_nodes(tree)
     return {"data": [n.model_dump() for n in tree], "meta": {"total": total}}
+
+
+@router.get("/traces/{trace_id}/failure-analysis")
+async def get_failure_analysis_endpoint(
+    trace_id: uuid.UUID,
+    user: User = Depends(require_clerk_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return deterministic cause, evidence, and wasted work for a failed trace."""
+    from app.models.trace import Trace
+
+    result = await db.execute(select(Trace).where(Trace.id == trace_id))
+    trace = result.scalar_one_or_none()
+    if not trace:
+        raise NotFoundError("Trace not found")
+    await _assert_project_access(db, trace.project_id, user.id)
+    spans_result = await db.execute(
+        select(Span).where(Span.trace_id == trace_id).order_by(Span.started_at, Span.id)
+    )
+    analysis = analyze_failure(
+        spans_result.scalars().all(),
+        repeat_threshold=get_settings().failure_repeat_threshold,
+        cycle_repeat_threshold=get_settings().failure_cycle_repeat_threshold,
+    )
+    return {"data": analysis, "meta": {}}
 
 
 def _count_nodes(nodes: list[SpanNode]) -> int:

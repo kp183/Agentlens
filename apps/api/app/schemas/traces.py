@@ -21,7 +21,7 @@ class SpanNode(BaseModel):
     parent_span_id: uuid.UUID | None = None
     name: str
     span_type: Literal["llm", "tool", "agent", "custom"]
-    status: Literal["running", "success", "error"]
+    status: Literal["running", "success", "error", "stopped"]
     started_at: datetime
     ended_at: datetime | None = None
     duration_ms: int | None = None
@@ -56,7 +56,7 @@ class TraceListItem(BaseModel):
     id: uuid.UUID
     project_id: uuid.UUID
     name: str | None = None
-    status: Literal["running", "success", "error"]
+    status: Literal["running", "success", "error", "stopped"]
     started_at: datetime
     ended_at: datetime | None = None
     duration_ms: int | None = None

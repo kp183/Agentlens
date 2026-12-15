@@ -11,6 +11,7 @@ from agentlens.client import AgentLensClient
 from agentlens.decorators import span, trace
 from agentlens.instruments.anthropic import instrument_anthropic
 from agentlens.instruments.langgraph import AgentLensLangGraphCallbackHandler, instrument_langgraph
+from agentlens.failure import FailureCategory
 from agentlens.instruments.openai import instrument_openai
 
 __version__ = "0.2.2"
@@ -22,6 +23,7 @@ __all__ = [
     "instrument_anthropic",
     "instrument_langgraph",
     "AgentLensLangGraphCallbackHandler",
+    "FailureCategory",
     "trace",
     "span",
     "flush",

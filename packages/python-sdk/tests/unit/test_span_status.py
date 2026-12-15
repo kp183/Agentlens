@@ -19,8 +19,8 @@ def test_span_set_status_validation():
     assert s.error_message == "Something broke"
     assert s.error_type == "Error"
 
-    s.set_status("error", message="Policy violated", error_type="PolicyError")
-    assert s.status == "error"
+    s.set_status("stopped", message="Policy violated", error_type="PolicyError")
+    assert s.status == "stopped"
     assert s.error_message == "Policy violated"
     assert s.error_type == "PolicyError"
 
@@ -35,12 +35,12 @@ def test_span_context_manager_manual_error():
     client._safe_enqueue = lambda payload: enqueued.append(payload)
 
     with al.span("manual_fail_span", span_type="custom") as s:
-        s.set_status("error", message="Pathlayer STOP: loop detected", error_type="GuardrailStop")
+        s.set_status("stopped", message="Pathlayer STOP: loop detected", error_type="GuardrailStop")
 
     assert len(enqueued) == 1
     payload = enqueued[0]
     assert payload["name"] == "manual_fail_span"
-    assert payload["status"] == "error"
+    assert payload["status"] == "stopped"
     assert payload["error_message"] == "Pathlayer STOP: loop detected"
     assert payload["error_type"] == "GuardrailStop"
 

@@ -4,6 +4,8 @@
 
 ### Real-Time Observability & Tracing for AI Agents
 
+**Know why your agents fail. Know how to recover.**
+
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB?style=flat&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?style=flat&logo=next.js&logoColor=white)](https://nextjs.org)
@@ -387,7 +389,7 @@ By default, AgentLens records prompts, completions, operational metrics, and err
 | `cost_usd` | Estimated USD cost calculated from pricing tables | Computed from token counts |
 | `input` | Prompt messages, input arguments, or user queries | **Captured by default** (configurable) |
 | `output` | Generated completion texts, tool outputs, or return values | **Captured by default** (configurable) |
-| `status` | Operation outcome: `success` or `error` | Set automatically |
+| `status` | Operation outcome: `running`, `success`, `error`, or deliberate `stopped` | Set automatically |
 | `error_type` / `error_message` / `error_stack` | Exception diagnostics when an operation fails | Captured on exceptions |
 
 > [!IMPORTANT]
@@ -425,6 +427,12 @@ For complete details on data transmission and sanitization guarantees, see [Priv
 ## 🔌 API Reference
 
 ### Ingestion
+
+### Failure analysis
+
+`GET /v1/traces/{trace_id}/failure-analysis` returns a deterministic report for failed or stopped traces. The response includes `category`, `root_cause_span_id`, `evidence_span_ids`, `last_successful_span_id`, token and cost totals, repeated-operation counts, and elapsed time. It returns `data: null` when there is no failure evidence. The endpoint uses the same Clerk authentication and project access checks as trace detail.
+
+Categories are `TIMEOUT`, `RATE_LIMIT`, `INVALID_TOOL_ARGS`, `MODEL_ERROR`, `LOOP_DETECTED`, `REPEATED_TOOL_CALL`, `EXTERNAL_DEPENDENCY`, `STOPPED`, and `UNKNOWN`. Unknown evidence stays `UNKNOWN` rather than relying on a model guess. Tool repetition detection defaults to three identical calls (`FAILURE_REPEAT_THRESHOLD`); sequence-cycle detection defaults to two cycles (`FAILURE_CYCLE_REPEAT_THRESHOLD`).
 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|

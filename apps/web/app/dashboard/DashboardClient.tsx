@@ -46,6 +46,7 @@ import {
   ExternalLink,
   Cpu,
   GitCompare,
+  PauseCircle,
 } from "lucide-react";
 
 function formatCost(cost: number | null | undefined): string {
@@ -984,6 +985,7 @@ def run_agent(prompt: str):
                     <option value="all">All Statuses</option>
                     <option value="success">Success</option>
                     <option value="error">Error</option>
+                    <option value="stopped">Stopped</option>
                     <option value="running">Running</option>
                   </select>
 
@@ -1086,6 +1088,7 @@ al.instrument_openai()`}
                             <div className="flex items-center space-x-2">
                               {trace.status === "success" && <CheckCircle2 className="h-4 w-4 text-emerald-400" />}
                               {trace.status === "error" && <XCircle className="h-4 w-4 text-rose-500 animate-pulse" />}
+                              {trace.status === "stopped" && <PauseCircle className="h-4 w-4 text-amber-400" />}
                               {trace.status === "running" && (
                                 <span className="relative flex h-3 w-3">
                                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
@@ -1094,7 +1097,8 @@ al.instrument_openai()`}
                               )}
                               <span className={`text-xs font-semibold capitalize ${
                                 trace.status === "success" ? "text-emerald-400" :
-                                trace.status === "error" ? "text-rose-400" : "text-indigo-400"
+                                trace.status === "error" ? "text-rose-400" :
+                                trace.status === "stopped" ? "text-amber-400" : "text-indigo-400"
                               }`}>
                                 {trace.status}
                               </span>
@@ -1150,6 +1154,7 @@ al.instrument_openai()`}
                     <span className={`inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider ${
                       traceDetail.status === "success" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" :
                       traceDetail.status === "error" ? "bg-rose-500/10 text-rose-400 border border-rose-500/20" : 
+                      traceDetail.status === "stopped" ? "bg-amber-500/10 text-amber-300 border border-amber-500/20" :
                       "bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 animate-pulse"
                     }`}>
                       {traceDetail.status === "running" && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
@@ -1225,10 +1230,10 @@ al.instrument_openai()`}
                           key={span.id}
                           onClick={() => setSelectedSpanId(span.id)}
                           className={`group flex flex-col p-3 rounded-xl border cursor-pointer transition ${
-                            span.status === "error"
+                            span.status === "error" || span.status === "stopped"
                               ? isSelected
-                                ? "bg-rose-500/10 border-rose-500/40 text-rose-200 ring-1 ring-rose-500/30"
-                                : "bg-rose-500/5 border-rose-500/20 hover:border-rose-500/30 text-rose-200"
+                                ? (span.status === "stopped" ? "bg-amber-500/10 border-amber-500/40 text-amber-200 ring-1 ring-amber-500/30" : "bg-rose-500/10 border-rose-500/40 text-rose-200 ring-1 ring-rose-500/30")
+                                : (span.status === "stopped" ? "bg-amber-500/5 border-amber-500/20 hover:border-amber-500/30 text-amber-200" : "bg-rose-500/5 border-rose-500/20 hover:border-rose-500/30 text-rose-200")
                               : isSelected 
                               ? "bg-indigo-600/10 border-indigo-500/40 text-indigo-200" 
                               : "bg-slate-900/30 border-slate-900 hover:border-slate-800 text-slate-300"
@@ -1257,6 +1262,7 @@ al.instrument_openai()`}
                               </span>
                               
                               {span.status === "error" && <AlertCircle className="h-4 w-4 text-rose-500" />}
+                              {span.status === "stopped" && <PauseCircle className="h-4 w-4 text-amber-400" />}
                               {isSpanRunning(span) && (
                                 <span className="relative flex h-2.5 w-2.5">
                                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
