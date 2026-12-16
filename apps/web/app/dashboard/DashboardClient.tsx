@@ -1386,6 +1386,8 @@ al.instrument_openai()`}
                               className={`absolute h-full rounded-full transition-all duration-300 ${
                                 span.status === "error" 
                                   ? "bg-rose-500" 
+                                  : span.status === "stopped"
+                                  ? "bg-amber-400"
                                   : isSpanRunning(span)
                                   ? "bg-indigo-500 animate-pulse"
                                   : "bg-gradient-to-r from-indigo-500 to-violet-500"
@@ -1415,6 +1417,7 @@ al.instrument_openai()`}
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                             selectedSpanObj.status === "success" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/25" :
                             selectedSpanObj.status === "error" ? "bg-rose-500/10 text-rose-400 border border-rose-500/25" :
+                            selectedSpanObj.status === "stopped" ? "bg-amber-500/10 text-amber-300 border border-amber-500/25" :
                             "bg-indigo-500/10 text-indigo-400 border border-indigo-500/25"
                           }`}>
                             {selectedSpanObj.status}
