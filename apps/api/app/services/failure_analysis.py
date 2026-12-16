@@ -228,6 +228,7 @@ def build_failure_report(analysis: dict[str, Any] | None, spans: Iterable[Any]) 
     last_success = spans_by_id.get(analysis["last_successful_span_id"])
     return {
         **analysis,
+        "root_cause_span_name": _get(cause, "name"),
         "root_cause_span": {
             "id": analysis["root_cause_span_id"],
             "name": _get(cause, "name"),
@@ -236,6 +237,7 @@ def build_failure_report(analysis: dict[str, Any] | None, spans: Iterable[Any]) 
             "error_type": _get(cause, "error_type"),
             "error_message": _get(cause, "error_message"),
         },
+        "last_successful_span_name": _get(last_success, "name") if last_success is not None else None,
         "last_successful_span": (
             {"id": analysis["last_successful_span_id"], "name": _get(last_success, "name")}
             if last_success is not None
@@ -248,18 +250,28 @@ def build_failure_report(analysis: dict[str, Any] | None, spans: Iterable[Any]) 
     }
 
 
+def _format_span_ref(name: str | None, span_id: str | None) -> str:
+    if not span_id:
+        return "none"
+    if name:
+        return f"{name} (`{span_id}`)"
+    return f"`{span_id}`"
+
+
 def failure_report_markdown(trace: Any, report: dict[str, Any] | None) -> str:
     """Render an autopsy as a concise Markdown incident report."""
     if report is None:
         return f"# Failure autopsy\n\nTrace `{_get(trace, 'id')}` has no recorded failure.\n"
+    root_name = (report.get("root_cause_span") or {}).get("name") or report.get("root_cause_span_name")
+    last_success_name = (report.get("last_successful_span") or {}).get("name") or report.get("last_successful_span_name")
     lines = [
         "# Failure autopsy",
         "",
         f"- Trace: `{_get(trace, 'id')}`",
         f"- Name: {_get(trace, 'name') or 'Untitled trace'}",
         f"- Category: **{report['category']}**",
-        f"- Root cause: {report['root_cause_span']['name']} (`{report['root_cause_span_id']}`)",
-        f"- Last successful span: `{report['last_successful_span_id'] or 'none'}`",
+        f"- Root cause: {_format_span_ref(root_name, report['root_cause_span_id'])}",
+        f"- Last successful span: {_format_span_ref(last_success_name, report.get('last_successful_span_id'))}",
         f"- Tokens spent before failure: {report['tokens_spent']}",
         f"- Cost spent before failure: ${report['cost_spent_usd']:.6f}",
         f"- Wasted tokens: {report['wasted_tokens']}",

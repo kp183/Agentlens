@@ -105,6 +105,7 @@ export interface FailureEvidence {
 export interface FailureAnalysis {
   category: string;
   root_cause_span_id: string;
+  root_cause_span_name?: string | null;
   root_cause_span: {
     id: string;
     name: string;
@@ -116,6 +117,7 @@ export interface FailureAnalysis {
   evidence_span_ids: string[];
   evidence: FailureEvidence[];
   last_successful_span_id?: string | null;
+  last_successful_span_name?: string | null;
   last_successful_span?: { id: string; name: string } | null;
   tokens_spent: number;
   cost_spent_usd: number;

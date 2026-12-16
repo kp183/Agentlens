@@ -74,10 +74,22 @@ def test_autopsy_warns_before_retrying_side_effecting_tool():
 def test_markdown_export_has_incident_summary_and_empty_state():
     from app.services.failure_analysis import build_failure_report, failure_report_markdown
 
-    cause = _span(1, "llm", "error", span_type="llm", error_type="ProviderError", error_message="provider rejected request")
-    report = build_failure_report(analyze_failure([cause]), [cause])
+    prior_success = _span(1, "shipment_lookup_invoice_412", "success", span_type="tool")
+    cause = _span(2, "llm", "error", span_type="llm", error_type="ProviderError", error_message="provider rejected request")
+    report = build_failure_report(analyze_failure([prior_success, cause]), [prior_success, cause])
+    assert report["root_cause_span_name"] == "llm"
+    assert report["last_successful_span_name"] == "shipment_lookup_invoice_412"
+    assert report["root_cause_span"]["id"] == "2"
+    assert report["last_successful_span"] == {"id": "1", "name": "shipment_lookup_invoice_412"}
+
     markdown = failure_report_markdown({"id": "trace-1", "name": "Invoice run"}, report)
     assert "Failure autopsy" in markdown
     assert "Invoice run" in markdown
+    assert "- Root cause: llm (`2`)" in markdown
+    assert "- Last successful span: shipment_lookup_invoice_412 (`1`)" in markdown
     assert "## Suggested action: RETRY" in markdown
     assert "no recorded failure" in failure_report_markdown({"id": "trace-2"}, None)
+
+    no_success_report = build_failure_report(analyze_failure([cause]), [cause])
+    assert no_success_report["last_successful_span_name"] is None
+    assert "- Last successful span: none" in failure_report_markdown({"id": "trace-3", "name": "No success"}, no_success_report)
