@@ -12,7 +12,7 @@
 [![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat&logo=postgresql&logoColor=white)](https://postgresql.org)
 [![Redis 7](https://img.shields.io/badge/Redis-7-DC382D?style=flat&logo=redis&logoColor=white)](https://redis.io)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)](https://docker.com)
-[![Tests](https://img.shields.io/badge/tests-88%20passed-brightgreen?style=flat)](.)
+[![Tests](https://img.shields.io/badge/tests-120%20passed-brightgreen?style=flat)](.)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow?style=flat)](LICENSE)
 
 **Capture trace hierarchies · Analyze nested tool calls · Monitor token costs in real-time**
@@ -62,7 +62,7 @@
 - 🛠️ **Tool Span Inspector** — Dedicated tool execution details view for input/output payloads and error diagnosis
 - 🔐 **Multi-Tenant Security** — Clerk-based authentication, org/project scoping, and tenant-isolated API keys
 - ⚡ **Non-Blocking SDK** — Thread-safe daemon worker with background queue for zero-overhead tracing
-- 🧪 **88 automated tests (unit, integration, property, smoke)** (59 API, 29 SDK)
+- 🧪 **120 automated tests (unit, integration, property, smoke)** (81 API, 39 SDK)
 - 📊 **Cursor Pagination** — Efficient, production-grade pagination for trace listing endpoints
 
 ---
@@ -131,6 +131,7 @@ AgentLens is built as a production-grade monorepo with three core components:
 ```
 agentlens/
 ├── docker-compose.yml              # Orchestrates all 4 services
+├── docker-compose.demo.yml         # Demo override (runs source from built images)
 ├── Makefile                         # Developer shortcuts (make dev, make test, etc.)
 ├── LICENSE                          # MIT license
 ├── .env.example                     # Template for environment variables
@@ -168,7 +169,7 @@ agentlens/
 │   │   │   ├── routers/             # API route handlers
 │   │   │   │   ├── health.py        #   GET /health, GET /ready
 │   │   │   │   ├── ingest.py        #   POST /v1/ingest (span batch ingestion)
-│   │   │   │   ├── traces.py        #   GET /v1/traces, GET /v1/traces/{id}
+│   │   │   │   ├── traces.py        #   GET /v1/traces, /v1/traces/{id}, /failure-analysis
 │   │   │   │   ├── api_keys.py      #   CRUD for API keys
 │   │   │   │   ├── orgs.py          #   Org/project management
 │   │   │   │   └── ws.py            #   WebSocket /v1/ws/traces/{id}
@@ -176,6 +177,7 @@ agentlens/
 │   │   │   ├── services/            # Business logic layer
 │   │   │   │   ├── ingest.py        #   resolve_trace, bulk_insert, publish_spans
 │   │   │   │   ├── traces.py        #   Cursor pagination, span tree builder
+│   │   │   │   ├── failure_analysis.py # Deterministic failure autopsy & exports
 │   │   │   │   └── api_keys.py      #   Key generation (al_live_*), SHA-256 hashing
 │   │   │   │
 │   │   │   └── middleware/           # Cross-cutting concerns
@@ -187,16 +189,21 @@ agentlens/
 │   │   │   ├── env.py
 │   │   │   ├── script.py.mako
 │   │   │   └── versions/
-│   │   │       └── 001_initial_schema.py
+│   │   │       ├── 001_initial_schema.py
+│   │   │       └── 002_stopped_status.py
 │   │   │
-│   │   └── tests/                   # Backend test suite (59 tests)
+│   │   ├── scripts/
+│   │   │   └── run_test_checks.py   # Isolated test DB migration 002 round-trip + pytest runner
+│   │   │
+│   │   └── tests/                   # Backend test suite (81 tests)
 │   │       ├── conftest.py          # Shared pytest fixtures (mock DB, mock Redis, test client)
 │   │       │
 │   │       ├── unit/                # (contains __init__.py for pytest discovery)
-│   │       │   ├── test_api_keys.py     # Key format, hashing, uniqueness
-│   │       │   ├── test_clerk_jwt.py    # Issuer validation, JWKS caching, rotation
-│   │       │   ├── test_ingest.py       # Batch limits, payload size limits, rate limiting
-│   │       │   └── test_traces.py       # Cursor encoding, auth, tenant isolation
+│   │       │   ├── test_api_keys.py         # Key format, hashing, uniqueness
+│   │       │   ├── test_clerk_jwt.py        # Issuer validation, JWKS caching, rotation
+│   │       │   ├── test_failure_analysis.py # Failure classification, idempotency, exports
+│   │       │   ├── test_ingest.py           # Batch limits, payload size limits, rate limiting
+│   │       │   └── test_traces.py           # Cursor encoding, auth, tenant isolation
 │   │       ├── integration/         # (contains __init__.py for pytest discovery)
 │   │       │   └── test_integration.py  # Full ingest→query roundtrip
 │   │       ├── property/            # (contains __init__.py for pytest discovery)
@@ -209,10 +216,16 @@ agentlens/
 │   │
 │   └── web/                         # ── Next.js Frontend ─────────────────
 │       ├── Dockerfile               # Node 20-slim container
+│       ├── .dockerignore            # Excludes host node_modules and .next from build context
 │       ├── package.json             # Dependencies (clerk, tanstack-query, etc.)
 │       ├── tsconfig.json
 │       ├── next.config.ts
 │       ├── middleware.ts            # Clerk auth middleware for route protection
+│       │
+│       ├── lib/
+│       │   ├── api.ts               # Typed API client (traces, failure autopsy, exports)
+│       │   ├── auth.tsx             # Clerk / local-mode auth wrapper
+│       │   └── span-utils.ts        # Duration & Gantt timing helpers
 │       │
 │       └── app/                     # Next.js App Router pages
 │           ├── layout.tsx           #   Root layout (ClerkProvider + Providers)
@@ -220,7 +233,8 @@ agentlens/
 │           ├── globals.css          #   Global styles
 │           ├── providers.tsx        #   React Query + Devtools provider
 │           ├── dashboard/
-│           │   └── page.tsx         #   Main dashboard (traces, Gantt, inspector)
+│           │   ├── page.tsx         #   Main dashboard route
+│           │   └── DashboardClient.tsx # Traces, Gantt timeline, inspector, failure autopsy
 │           ├── onboarding/
 │           │   └── page.tsx         #   Org + project creation flow
 │           ├── sign-in/
@@ -229,7 +243,17 @@ agentlens/
 │               └── [[...sign-up]]/page.tsx
 │
 ├── docs/
-│   └── production-setup.md          # Clerk setup + multi-tenant production deployment guide
+│   ├── production-setup.md          # Clerk setup + multi-tenant production deployment guide
+│   └── cometapi-integration/
+│       └── cometapi-integration-writeup.md
+│
+├── examples/                        # ── Demos & Seed Scripts ─────────────
+│   ├── cometapi_agentlens_demo.py   # Multi-provider CometAPI fallback demo
+│   ├── offline_demo.py              # Zero-key simulated offline trace demo
+│   ├── pathlayer_demo.py            # Durable Pathlayer scope importer demo
+│   ├── seed_failure_traces.py       # Seeds timeout, stopped, and no-checkpointing traces
+│   └── long_running_recovery/
+│       └── run_demo.py              # LangGraph checkpointing vs restart recovery simulation
 │
 └── packages/
     └── python-sdk/                  # ── AgentLens Python SDK ─────────────
@@ -240,17 +264,29 @@ agentlens/
         │   ├── __init__.py          # Public API: init(), trace(), flush(), instrument_*()
         │   ├── client.py            # HTTP client + background queue worker
         │   ├── context.py           # contextvars for trace_id / span_id propagation
-        │   ├── decorators.py        # @al.trace() decorator implementation
+        │   ├── decorators.py        # @al.trace(), al.span(), Span.set_status()
+        │   ├── failure.py           # Shared failure categories & side-effect helpers
         │   ├── pricing.py           # Cost lookup tables (OpenAI, Anthropic models)
+        │   ├── pricing_sync.py      # CometAPI catalog pricing sync utility
+        │   ├── importers/
+        │   │   └── pathlayer.py     # Durable Pathlayer SQLite scope importer
         │   └── instruments/
         │       ├── openai.py        #   Monkey-patch for openai.ChatCompletions
-        │       └── anthropic.py     #   Monkey-patch for anthropic.Messages
+        │       ├── anthropic.py     #   Monkey-patch for anthropic.Messages
+        │       └── langgraph.py     #   Callback handler for LangGraph runs
         │
-        └── tests/                   # SDK test suite
+        └── tests/                   # SDK test suite (39 tests)
             ├── unit/
+            │   ├── test_failure_helpers.py
+            │   ├── test_langgraph.py
+            │   ├── test_long_running_recovery_demo.py
+            │   ├── test_openai_provider.py
+            │   ├── test_pathlayer_importer.py
+            │   ├── test_pricing_sync.py
             │   ├── test_queue.py        # Queue worker, flush, thread safety
             │   ├── test_redaction.py    # Configurable prompt/completion capture & redaction
-            │   └── test_openai_provider.py
+            │   ├── test_silent_tracing_warning.py
+            │   └── test_span_status.py
             └── property/
                 ├── test_pricing_properties.py   # Cost calculation invariants
                 └── test_sdk_properties.py       # Payload structure invariants
@@ -559,7 +595,7 @@ docker compose exec api pytest tests/smoke/ -v          # Schema verification
 
 | Category | Tests | What's Covered |
 |----------|-------|----------------|
-| **Unit** | 36 | API key format/hashing, Clerk JWT & key rotation, payload size limits, cursor encoding |
+| **Unit** | 58 | API key format/hashing, Clerk JWT & key rotation, failure autopsy/exports, payload size limits, cursor encoding |
 | **Integration** | 3 | Full ingest → query roundtrip, API key lifecycle |
 | **Property** | 16 | Format invariants, batch counting, tenant isolation, serialization (Hypothesis) |
 | **Smoke** | 4 | Table existence, index verification, GIN index type, partial index validation |
