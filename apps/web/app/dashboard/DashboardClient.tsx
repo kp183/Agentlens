@@ -1307,7 +1307,13 @@ al.instrument_openai()`}
                       <div className="max-w-sm rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-100">
                         <p className="font-bold text-amber-300">Suggested action: {failureAnalysis.suggested_action.replace(/_/g, " ")}</p>
                         <p className="mt-1 text-amber-100/90">{failureAnalysis.suggested_action_reason}</p>
-                        {failureAnalysis.side_effect_risk && <p className="mt-2 font-semibold text-amber-200">Verify idempotency before retrying this tool call.</p>}
+                        {failureAnalysis.side_effect_risk && (
+                          <p className={`mt-2 font-semibold ${failureAnalysis.idempotency_key_present ? "text-emerald-300" : "text-amber-200"}`}>
+                            {failureAnalysis.idempotency_key_present
+                              ? "Idempotency key present in tool arguments."
+                              : "Verify idempotency before retrying this tool call."}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>

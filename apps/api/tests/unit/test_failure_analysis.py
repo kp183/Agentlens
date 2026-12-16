@@ -62,13 +62,69 @@ def test_successful_trace_has_no_failure_report():
 
 
 def test_autopsy_warns_before_retrying_side_effecting_tool():
-    from app.services.failure_analysis import build_failure_report
+    from app.services.failure_analysis import build_failure_report, failure_report_markdown
 
     cause = _span(2, "submit_invoice", "error", span_type="tool", error_type="TimeoutError", input={"invoice": 3, "method": "POST"})
     report = build_failure_report(analyze_failure([cause]), [cause])
     assert report["side_effect_risk"] is True
+    assert report["idempotency_key_present"] is False
     assert report["suggested_action"] == "HUMAN_REVIEW"
-    assert "idempotency" in report["suggested_action_reason"]
+    assert "verify its outcome and idempotency before any retry" in report["suggested_action_reason"]
+    markdown = failure_report_markdown({"id": "trace-post", "name": "POST without key"}, report)
+    assert "- Idempotency key present: false" in markdown
+
+
+@pytest.mark.parametrize(
+    "tool_input",
+    [
+        {"invoice": 412, "method": "POST", "idempotency_key": "invoice-412"},
+        {"invoice": 412, "method": "POST", "idempotency-key": "invoice-412"},
+        {"invoice": 412, "method": "POST", "headers": {"Idempotency-Key": "invoice-412"}},
+        {"invoice": 412, "method": "POST", "payload": {"IDEMPOTENCY_KEY": "invoice-412"}},
+        {"invoice": 412, "method": "PUT", "idempotencyKey": "invoice-412"},
+        {"invoice": 412, "method": "PATCH", "headers": {"X-Idempotency-Key": "invoice-412"}},
+    ],
+)
+def test_autopsy_recognizes_idempotency_key_in_tool_arguments(tool_input):
+    from app.services.failure_analysis import build_failure_report, failure_report_markdown
+
+    cause = _span(2, "submit_invoice", "error", span_type="tool", error_type="TimeoutError", input=tool_input)
+    report = build_failure_report(analyze_failure([cause]), [cause])
+    assert report["side_effect_risk"] is True
+    assert report["idempotency_key_present"] is True
+    assert report["suggested_action"] == "HUMAN_REVIEW"
+    assert (
+        report["suggested_action_reason"]
+        == "A retry using the same idempotency key is likely safe if the supplier honors idempotency keys; verify the outcome first."
+    )
+    markdown = failure_report_markdown({"id": "trace-idem", "name": "POST with key"}, report)
+    assert "- Idempotency key present: true" in markdown
+
+
+def test_autopsy_ignores_empty_idempotency_key_and_handles_readonly_and_missing_args():
+    from app.services.failure_analysis import build_failure_report
+
+    empty_key = _span(1, "submit_invoice", "error", span_type="tool", error_type="TimeoutError", input={"method": "POST", "idempotency_key": "  "})
+    empty_report = build_failure_report(analyze_failure([empty_key]), [empty_key])
+    assert empty_report["idempotency_key_present"] is False
+    assert "verify its outcome and idempotency before any retry" in empty_report["suggested_action_reason"]
+
+    read_only = _span(2, "shipment_lookup", "error", span_type="tool", error_type="TimeoutError", input={"invoice": 412, "method": "GET"})
+    ro_report = build_failure_report(analyze_failure([read_only]), [read_only])
+    assert ro_report["side_effect_risk"] is False
+    assert ro_report["idempotency_key_present"] is False
+    assert ro_report["suggested_action"] == "WAIT_FOR_DEPENDENCY"
+
+    legacy_tool = _span(3, "legacy_tool", "error", span_type="tool", error_type="TimeoutError", input=None)
+    legacy_report = build_failure_report(analyze_failure([legacy_tool]), [legacy_tool])
+    assert legacy_report["side_effect_risk"] is True
+    assert legacy_report["idempotency_key_present"] is False
+
+    legacy_no_input = _span(4, "llm_call", "error", span_type="llm", error_type="ProviderError")
+    legacy_llm_report = build_failure_report(analyze_failure([legacy_no_input]), [legacy_no_input])
+    assert legacy_llm_report["side_effect_risk"] is False
+    assert legacy_llm_report["idempotency_key_present"] is False
+    assert legacy_llm_report["suggested_action"] == "RETRY"
 
 
 def test_markdown_export_has_incident_summary_and_empty_state():

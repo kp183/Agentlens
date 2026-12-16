@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from datetime import datetime
 from enum import StrEnum
@@ -179,15 +180,54 @@ def _may_have_side_effects(span: Any) -> bool:
     return True
 
 
-def _suggest_action(category: str, side_effect_risk: bool) -> tuple[str, str]:
+def _is_idempotency_key_name(key: Any) -> bool:
+    normalized = re.sub(r"[^a-z0-9]", "", str(key).lower())
+    return normalized in {"idempotencykey", "xidempotencykey"}
+
+
+def _has_non_empty_value(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
+
+def _has_idempotency_key(span: Any) -> bool:
+    if _get(span, "span_type") != "tool":
+        return False
+    input_data = _get(span, "input")
+    if not isinstance(input_data, dict):
+        return False
+    for key, value in input_data.items():
+        if _is_idempotency_key_name(key) and _has_non_empty_value(value):
+            return True
+        if isinstance(value, dict):
+            for nested_key, nested_value in value.items():
+                if _is_idempotency_key_name(nested_key) and _has_non_empty_value(nested_value):
+                    return True
+    return False
+
+
+def _suggest_action(
+    category: str, side_effect_risk: bool, idempotency_key_present: bool = False
+) -> tuple[str, str]:
     if category == FailureCategory.STOPPED.value:
         reason = "A guardrail deliberately stopped this run; review its reason before starting a new run."
         if side_effect_risk:
-            reason += " Verify idempotency before repeating the tool action."
+            if idempotency_key_present:
+                reason += " A retry using the same idempotency key is likely safe if the supplier honors idempotency keys; verify the outcome first."
+            else:
+                reason += " Verify idempotency before repeating the tool action."
         return "STOP", reason
     if category in {FailureCategory.REPEATED_TOOL_CALL.value, FailureCategory.LOOP_DETECTED.value}:
         return "STOP", "The trace contains a repeated call or span cycle; stop and correct the loop before resuming."
     if side_effect_risk:
+        if idempotency_key_present:
+            return (
+                "HUMAN_REVIEW",
+                "A retry using the same idempotency key is likely safe if the supplier honors idempotency keys; verify the outcome first.",
+            )
         return "HUMAN_REVIEW", "The failing tool may have changed external state; verify its outcome and idempotency before any retry."
     if category == FailureCategory.INVALID_TOOL_ARGS.value:
         return "FIX_INPUT", "Correct the recorded tool arguments or schema before rerunning the step."
@@ -209,7 +249,8 @@ def build_failure_report(analysis: dict[str, Any] | None, spans: Iterable[Any]) 
 
     category = analysis["category"]
     side_effect_risk = _may_have_side_effects(cause)
-    action, action_reason = _suggest_action(category, side_effect_risk)
+    idempotency_key_present = _has_idempotency_key(cause)
+    action, action_reason = _suggest_action(category, side_effect_risk, idempotency_key_present)
     evidence = []
     repeated_ids = set(analysis["evidence_span_ids"]) - {analysis["root_cause_span_id"]}
     for span_id in analysis["evidence_span_ids"]:
@@ -245,6 +286,7 @@ def build_failure_report(analysis: dict[str, Any] | None, spans: Iterable[Any]) 
         ),
         "evidence": evidence,
         "side_effect_risk": side_effect_risk,
+        "idempotency_key_present": idempotency_key_present,
         "suggested_action": action,
         "suggested_action_reason": action_reason,
     }
@@ -279,6 +321,7 @@ def failure_report_markdown(trace: Any, report: dict[str, Any] | None) -> str:
         f"- Time elapsed: {report['time_elapsed_ms']} ms",
         f"- Time lost to repeated operations: {report['time_lost_ms']} ms",
         f"- Repeated operations: {report['repeated_operations']}",
+        f"- Idempotency key present: {str(bool(report.get('idempotency_key_present', False))).lower()}",
         "",
         f"## Suggested action: {report['suggested_action']}",
         "",

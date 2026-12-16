@@ -127,6 +127,7 @@ export interface FailureAnalysis {
   time_lost_ms: number;
   repeated_operations: number;
   side_effect_risk: boolean;
+  idempotency_key_present?: boolean;
   suggested_action: SuggestedAction;
   suggested_action_reason: string;
 }
