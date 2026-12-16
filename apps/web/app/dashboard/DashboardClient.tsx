@@ -1249,61 +1249,71 @@ al.instrument_openai()`}
               </div>
 
               {/* Failure Autopsy */}
-              <section className="mx-8 my-4 max-h-64 shrink-0 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100" aria-labelledby="failure-autopsy-title">
+              <section className="mx-8 my-4 shrink-0 rounded-2xl border border-slate-900 bg-slate-900/30 p-4 text-slate-100" aria-labelledby="failure-autopsy-title">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 id="failure-autopsy-title" className="text-sm font-bold">Failure autopsy</h3>
-                    <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">Rule-based trace diagnosis and conservative next step</p>
+                    <h3 id="failure-autopsy-title" className="text-sm font-bold text-slate-100">Failure autopsy</h3>
+                    <p className="mt-0.5 text-xs text-slate-400">Rule-based trace diagnosis and conservative next step</p>
                   </div>
                   {failureAnalysis && (
                     <div className="flex gap-2">
-                      <button onClick={() => void downloadAutopsy("markdown")} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Export Markdown</button>
-                      <button onClick={() => void downloadAutopsy("json")} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800">Export JSON</button>
+                      <button onClick={() => void downloadAutopsy("markdown")} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 hover:text-white">Export Markdown</button>
+                      <button onClick={() => void downloadAutopsy("json")} className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-slate-800 hover:text-white">Export JSON</button>
                     </div>
                   )}
                 </div>
                 {failureAnalysisLoading ? (
-                  <div className="flex items-center gap-2 py-3 text-xs text-slate-600 dark:text-slate-400"><Loader2 className="h-4 w-4 animate-spin" />Loading failure analysis…</div>
+                  <div className="flex items-center gap-2 py-3 text-xs text-slate-400"><Loader2 className="h-4 w-4 animate-spin text-indigo-400" />Loading failure analysis…</div>
                 ) : failureAnalysisError ? (
-                  <p className="py-2 text-xs text-rose-600 dark:text-rose-300">Failure analysis could not be loaded.</p>
+                  <p className="py-2 text-xs text-rose-400">Failure analysis could not be loaded.</p>
                 ) : !failureAnalysis ? (
-                  <p className="py-2 text-xs text-slate-600 dark:text-slate-400">No failure evidence recorded for this trace.</p>
+                  <p className="py-2 text-xs text-slate-400">No failure evidence recorded for this trace.</p>
                 ) : (
                   <div className="space-y-3 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full border border-rose-300 bg-rose-50 px-2.5 py-1 font-bold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">{failureAnalysis.category.replace(/_/g, " ")}</span>
-                      <span className="text-slate-600 dark:text-slate-400">Root cause:</span>
-                      <button onClick={() => focusSpan(failureAnalysis.root_cause_span_id)} className="font-semibold text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-900 dark:text-indigo-300 dark:hover:text-indigo-200">{failureAnalysis.root_cause_span.name}</button>
+                      <span className={`rounded-full border px-2.5 py-1 font-bold ${
+                        failureAnalysis.category === "STOPPED"
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                          : "border-rose-500/30 bg-rose-500/10 text-rose-300"
+                      }`}>{failureAnalysis.category.replace(/_/g, " ")}</span>
+                      <span className="text-slate-400">Root cause:</span>
+                      <button onClick={() => focusSpan(failureAnalysis.root_cause_span_id)} className="font-semibold text-indigo-400 underline decoration-indigo-500/40 underline-offset-2 hover:text-indigo-300">{failureAnalysis.root_cause_span.name}</button>
                       <span className="font-mono text-[10px] text-slate-500">{failureAnalysis.root_cause_span_id.slice(0, 8)}</span>
                       {failureAnalysis.last_successful_span && (
-                        <span className="ml-auto text-slate-600 dark:text-slate-400">Last success: <button onClick={() => focusSpan(failureAnalysis.last_successful_span!.id)} className="font-semibold underline underline-offset-2">{failureAnalysis.last_successful_span.name}</button></span>
+                        <span className="ml-auto text-slate-400">Last success: <button onClick={() => focusSpan(failureAnalysis.last_successful_span!.id)} className="font-semibold text-indigo-400 underline decoration-indigo-500/40 underline-offset-2 hover:text-indigo-300">{failureAnalysis.last_successful_span.name}</button></span>
                       )}
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Wasted cost</span><b>{formatCost(failureAnalysis.wasted_cost_usd)}</b></div>
-                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Wasted tokens</span><b>{failureAnalysis.wasted_tokens.toLocaleString()}</b></div>
-                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Time lost</span><b>{formatDuration({ started_at: "", ended_at: "", duration_ms: failureAnalysis.time_lost_ms, status: "error" })}</b></div>
-                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Spent before failure</span><b>{failureAnalysis.tokens_spent.toLocaleString()} tokens · {formatCost(failureAnalysis.cost_spent_usd)}</b></div>
-                      <div className="rounded-lg bg-slate-100 p-2 dark:bg-slate-950"><span className="block text-slate-600 dark:text-slate-400">Repeated operations</span><b>{failureAnalysis.repeated_operations}</b></div>
+                      <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5"><span className="block text-slate-400">Wasted cost</span><b className="text-slate-100">{formatCost(failureAnalysis.wasted_cost_usd)}</b></div>
+                      <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5"><span className="block text-slate-400">Wasted tokens</span><b className="text-slate-100">{failureAnalysis.wasted_tokens.toLocaleString()}</b></div>
+                      <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5"><span className="block text-slate-400">Time lost</span><b className="text-slate-100">{formatDuration({ started_at: "", ended_at: "", duration_ms: failureAnalysis.time_lost_ms, status: "error" })}</b></div>
+                      <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5"><span className="block text-slate-400">Spent before failure</span><b className="text-slate-100">{failureAnalysis.tokens_spent.toLocaleString()} tokens · {formatCost(failureAnalysis.cost_spent_usd)}</b></div>
+                      <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5"><span className="block text-slate-400">Repeated operations</span><b className="text-slate-100">{failureAnalysis.repeated_operations}</b></div>
                     </div>
 
                     <div className="grid gap-3 md:grid-cols-[1fr_auto]">
                       <div>
-                        <p className="mb-1 font-bold text-slate-800 dark:text-slate-200">Evidence</p>
-                        <ul className="space-y-1 text-slate-700 dark:text-slate-300">
+                        <p className="mb-1 font-bold text-slate-200">Evidence</p>
+                        <ul className="space-y-1 text-slate-300">
                           {failureAnalysis.evidence.map((item) => (
                             <li key={item.span_id}>
-                              <button onClick={() => focusSpan(item.span_id)} className="font-mono text-indigo-700 underline underline-offset-2 dark:text-indigo-300">{item.name}</button>
+                              <button onClick={() => focusSpan(item.span_id)} className="font-mono text-indigo-400 underline decoration-indigo-500/40 underline-offset-2 hover:text-indigo-300">{item.name}</button>
                               <span className="ml-1">{item.description}</span>
                             </li>
                           ))}
                         </ul>
                       </div>
-                      <div className="max-w-sm rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
-                        <p className="font-bold">Suggested action: {failureAnalysis.suggested_action.replace(/_/g, " ")}</p>
-                        <p className="mt-1">{failureAnalysis.suggested_action_reason}</p>
-                        {failureAnalysis.side_effect_risk && <p className="mt-2 font-semibold">Verify idempotency before retrying this tool call.</p>}
+                      <div className="max-w-sm rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-amber-100">
+                        <p className="font-bold text-amber-300">Suggested action: {failureAnalysis.suggested_action.replace(/_/g, " ")}</p>
+                        <p className="mt-1 text-amber-100/90">{failureAnalysis.suggested_action_reason}</p>
+                        {failureAnalysis.side_effect_risk && (
+                          <p className={`mt-2 font-semibold ${failureAnalysis.idempotency_key_present ? "text-emerald-300" : "text-amber-200"}`}>
+                            {failureAnalysis.idempotency_key_present
+                              ? "Idempotency key present in tool arguments."
+                              : "Verify idempotency before retrying this tool call."}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1376,6 +1386,8 @@ al.instrument_openai()`}
                               className={`absolute h-full rounded-full transition-all duration-300 ${
                                 span.status === "error" 
                                   ? "bg-rose-500" 
+                                  : span.status === "stopped"
+                                  ? "bg-amber-400"
                                   : isSpanRunning(span)
                                   ? "bg-indigo-500 animate-pulse"
                                   : "bg-gradient-to-r from-indigo-500 to-violet-500"
@@ -1405,6 +1417,7 @@ al.instrument_openai()`}
                           <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                             selectedSpanObj.status === "success" ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/25" :
                             selectedSpanObj.status === "error" ? "bg-rose-500/10 text-rose-400 border border-rose-500/25" :
+                            selectedSpanObj.status === "stopped" ? "bg-amber-500/10 text-amber-300 border border-amber-500/25" :
                             "bg-indigo-500/10 text-indigo-400 border border-indigo-500/25"
                           }`}>
                             {selectedSpanObj.status}

@@ -343,3 +343,86 @@ def test_diff_traces_endpoint():
             res_json = resp.json()
             assert "data" in res_json
             assert res_json["data"]["duration_diff_ms"] == 50
+
+
+def test_failure_analysis_endpoints_include_names_and_idempotency_flag() -> None:
+    from app.database import get_db
+    from app.middleware.auth import require_clerk_user
+    from app.models.span import Span
+
+    user = _make_user()
+    project = _make_project()
+    trace = _make_trace(project.id)
+    trace.name = "Invoice Run"
+    trace.status = "error"
+
+    prior = MagicMock(spec=Span)
+    prior.id = uuid.uuid4()
+    prior.trace_id = trace.id
+    prior.parent_span_id = None
+    prior.name = "shipment_lookup_invoice_412"
+    prior.span_type = "tool"
+    prior.status = "success"
+    prior.started_at = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    prior.ended_at = datetime(2026, 1, 1, 0, 0, 1, tzinfo=timezone.utc)
+    prior.duration_ms = 1000
+    prior.input_tokens = 30
+    prior.output_tokens = 8
+    prior.cost_usd = 0.00001
+    prior.tool_name = "shipment_lookup"
+    prior.input = {"invoice": 412}
+    prior.output = {"matched": True}
+    prior.metadata_ = {}
+    prior.error_type = None
+    prior.error_message = None
+
+    cause = MagicMock(spec=Span)
+    cause.id = uuid.uuid4()
+    cause.trace_id = trace.id
+    cause.parent_span_id = None
+    cause.name = "supplier_submit_invoice_412"
+    cause.span_type = "tool"
+    cause.status = "error"
+    cause.started_at = datetime(2026, 1, 1, 0, 0, 2, tzinfo=timezone.utc)
+    cause.ended_at = datetime(2026, 1, 1, 0, 0, 4, tzinfo=timezone.utc)
+    cause.duration_ms = 2000
+    cause.input_tokens = 20
+    cause.output_tokens = 5
+    cause.cost_usd = 0.000006
+    cause.tool_name = "supplier_submit"
+    cause.input = {"invoice": 412, "method": "POST", "headers": {"Idempotency-Key": "inv-412"}}
+    cause.output = {}
+    cause.metadata_ = {"http_status": 504}
+    cause.error_type = "TimeoutError"
+    cause.error_message = "Supplier API timed out"
+
+    def _mock_db():
+        mock_db = AsyncMock()
+        mock_db.execute = AsyncMock(
+            side_effect=[
+                MagicMock(scalar_one_or_none=MagicMock(return_value=trace)),
+                MagicMock(scalar_one_or_none=MagicMock(return_value=project)),
+                MagicMock(scalar_one_or_none=MagicMock(return_value=MagicMock())),
+                MagicMock(scalars=MagicMock(return_value=MagicMock(all=MagicMock(return_value=[prior, cause])))),
+            ]
+        )
+        return mock_db
+
+    app.dependency_overrides[require_clerk_user] = lambda: user
+    with _test_client() as client:
+        app.dependency_overrides[get_db] = _mock_db
+        json_resp = client.get(f"/v1/traces/{trace.id}/failure-analysis/export?format=json")
+        assert json_resp.status_code == 200
+        report = json_resp.json()["data"]
+        assert report["idempotency_key_present"] is True
+        assert report["root_cause_span_name"] == "supplier_submit_invoice_412"
+        assert report["last_successful_span_name"] == "shipment_lookup_invoice_412"
+        assert report["suggested_action"] == "HUMAN_REVIEW"
+        assert "same idempotency key is likely safe" in report["suggested_action_reason"]
+
+        app.dependency_overrides[get_db] = _mock_db
+        md_resp = client.get(f"/v1/traces/{trace.id}/failure-analysis/export?format=markdown")
+        assert md_resp.status_code == 200
+        assert f"supplier_submit_invoice_412 (`{cause.id}`)" in md_resp.text
+        assert f"shipment_lookup_invoice_412 (`{prior.id}`)" in md_resp.text
+        assert "- Idempotency key present: true" in md_resp.text

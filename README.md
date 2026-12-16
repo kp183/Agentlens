@@ -338,7 +338,7 @@ The report is generated from each run in `examples/long_running_recovery/results
 
 ### Seed dashboard examples
 
-To open real timeout and stopped traces in the local dashboard, use PowerShell from the repository root. This demo override runs source from the images, while the default `docker-compose.yml` keeps API and web bind mounts with hot reload. The alternate host port avoids conflicts with a local PostgreSQL installation:
+To open real timeout, stopped, and repeated-operations (`no_checkpointing`) traces in the local dashboard, use PowerShell from the repository root. This demo override runs source from the images, while the default `docker-compose.yml` keeps API and web bind mounts with hot reload. The alternate host port avoids conflicts with a local PostgreSQL installation:
 
 ```powershell
 $env:POSTGRES_HOST_PORT = "5433"
@@ -346,7 +346,7 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml -p agentlens-das
 python examples/seed_failure_traces.py
 ```
 
-The seed script waits for `/health`, writes both traces through `/v1/ingest` using local-mode auth, then prints dashboard deep links and the timeout trace's Markdown export URL. Open the timeout URL to inspect its `TIMEOUT` diagnosis and POST idempotency warning; open the stopped URL to inspect its guardrail stop report. Stop the isolated stack with `docker compose -f docker-compose.yml -f docker-compose.demo.yml -p agentlens-dashboard down`.
+The seed script waits for `/health`, writes all three traces through `/v1/ingest` using local-mode auth and deterministic UUID5 IDs (so re-runs are idempotent and skip traces that are already present), then prints dashboard deep links plus Markdown and JSON export URLs for each trace. Open the timeout URL to inspect its `TIMEOUT` diagnosis and idempotency-key guidance; open the stopped URL to inspect its guardrail stop report; open the `no_checkpointing` URL to inspect repeated-operation waste computed from the looped spans. Stop the isolated stack with `docker compose -f docker-compose.yml -f docker-compose.demo.yml -p agentlens-dashboard down`.
 
 See [CometAPI integration write-up](docs/cometapi-integration/cometapi-integration-writeup.md) for a real end-to-end example with multi-provider fallback and cost tracking.
 
@@ -469,7 +469,7 @@ For complete details on data transmission and sanitization guarantees, see [Priv
 
 `GET /v1/traces/{trace_id}/failure-analysis` returns a deterministic report for failed or stopped traces. The response includes `category`, `root_cause_span_id`, `evidence_span_ids`, `last_successful_span_id`, token and cost totals, repeated-operation counts, and elapsed time. It returns `data: null` when there is no failure evidence. The endpoint uses the same Clerk authentication and project access checks as trace detail.
 
-The report also includes a named root-cause span, human-readable evidence, `time_lost_ms`, side-effect risk, and a suggested action with a reason. `GET /v1/traces/{trace_id}/failure-analysis/export?format=markdown` downloads an incident report; `format=json` downloads the structured report. A tool call that may have changed external state leads to human review with an idempotency check before retry.
+The report also includes named root-cause and last-successful spans (`root_cause_span_name`, `last_successful_span_name`, and `name (\`id\`)` formatting in Markdown), human-readable evidence, `time_lost_ms`, side-effect risk, `idempotency_key_present` (JSON and Markdown), and a suggested action with a reason. `GET /v1/traces/{trace_id}/failure-analysis/export?format=markdown` downloads an incident report; `format=json` downloads the structured report. A tool call that may have changed external state leads to `HUMAN_REVIEW`: if a non-empty idempotency key is present in the tool arguments (case-insensitive, top-level or nested one level), the guidance notes that retrying with the same idempotency key is likely safe if the supplier honors idempotency keys after verifying the outcome; otherwise it keeps the conservative idempotency check warning.
 
 Categories are `TIMEOUT`, `RATE_LIMIT`, `INVALID_TOOL_ARGS`, `MODEL_ERROR`, `LOOP_DETECTED`, `REPEATED_TOOL_CALL`, `EXTERNAL_DEPENDENCY`, `STOPPED`, and `UNKNOWN`. Unknown evidence stays `UNKNOWN` rather than relying on a model guess. Tool repetition detection defaults to three identical calls (`FAILURE_REPEAT_THRESHOLD`); sequence-cycle detection defaults to two cycles (`FAILURE_CYCLE_REPEAT_THRESHOLD`).
 
