@@ -236,14 +236,14 @@ class Span:
         """Set the span execution status manually without raising an exception.
 
         Args:
-            status: Either 'success' or 'error'.
+            status: 'success', 'error', or deliberate 'stopped'.
             message: Optional error message description.
             error_type: Optional error classification type (e.g. 'PolicyError').
         """
-        if status not in ("success", "error"):
-            raise ValueError(f"Invalid status '{status}'. Must be 'success' or 'error'.")
+        if status not in ("success", "error", "stopped"):
+            raise ValueError(f"Invalid status '{status}'. Must be 'success', 'error', or 'stopped'.")
         self.status = status
-        if status == "error":
+        if status in ("error", "stopped"):
             self.error_message = message
             self.error_type = error_type or ("Error" if message else None)
         else:
@@ -296,7 +296,7 @@ def span(name: str, span_type: str = "custom", tags: Optional[List[str]] = None)
         # Apply manual span status if no exception was raised
         if error_type is None and s.status is not None:
             status = s.status
-            if s.status == "error":
+            if s.status in ("error", "stopped"):
                 if s.error_message:
                     error_message = s.error_message
                 if s.error_type:

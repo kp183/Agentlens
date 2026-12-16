@@ -143,14 +143,14 @@ async def update_trace_aggregates(
 ) -> None:
     """Update trace aggregates when a root span with terminal status arrives.
 
-    Detects root span (parent_span_id IS NULL) with status 'success' or 'error'.
+    Detects a terminal root span (parent_span_id IS NULL).
     Recalculates totals from all spans of the trace in the database.
     """
     # 1. Check if the root span is inside the current batch and has terminal status
     root_payload = next(
         (
             s for s in spans
-            if s.parent_span_id is None and s.status in ("success", "error")
+            if s.parent_span_id is None and s.status in ("success", "error", "stopped")
         ),
         None,
     )

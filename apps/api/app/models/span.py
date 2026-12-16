@@ -44,7 +44,7 @@ class Span(Base):
     name: Mapped[str] = mapped_column(String(500), nullable=False)
     # "llm" | "tool" | "agent" | "custom"
     span_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    # "running" | "success" | "error"
+    # "running" | "success" | "error" | "stopped"
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
 
     # Timing
@@ -97,7 +97,7 @@ class Span(Base):
             name="ck_spans_span_type",
         ),
         CheckConstraint(
-            "status IN ('running', 'success', 'error')",
+            "status IN ('running', 'success', 'error', 'stopped')",
             name="ck_spans_status",
         ),
         # Composite index for fetching all spans in a trace ordered by time

@@ -4,6 +4,8 @@
 
 ### Real-Time Observability & Tracing for AI Agents
 
+**Know why your agents fail. Know how to recover.**
+
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776AB?style=flat&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?style=flat&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-000000?style=flat&logo=next.js&logoColor=white)](https://nextjs.org)
@@ -309,6 +311,43 @@ No API key? Run the offline demo: `python examples/offline_demo.py`.
 
 For production deployment and multi-tenant authentication using Clerk, see [docs/production-setup.md](docs/production-setup.md).
 
+### Import a Pathlayer run
+
+Install the optional importer extra and start the local AgentLens stack:
+
+```bash
+pip install -e 'packages/python-sdk[pathlayer]'
+docker compose up --build
+python examples/pathlayer_demo.py
+```
+
+The demo writes Pathlayer's durable scope to `.pathlayer/state.db`, then reads it after the run with `SQLiteStateStore.read_scope()` and imports it as one AgentLens trace. Set `PATHLAYER_STATE_DB` or `PATHLAYER_SCOPE_ID` to choose a different database path or scope. The generated IDs are stable for that scope, so importing it again does not create another trace or duplicate spans. Configure `AGENTLENS_API_KEY` and `AGENTLENS_BASE_URL` for a non-local AgentLens backend. Pathlayer stores tool arguments and results in its local database; protect that file with the same care as trace data.
+
+### Long-running recovery simulation
+
+Install the optional LangGraph extra, then run the deterministic simulation from the repository root:
+
+```bash
+pip install -e 'packages/python-sdk[langgraph]'
+make recovery-demo
+```
+
+The equivalent direct command is `python examples/long_running_recovery/run_demo.py`. It reconciles 600 fake invoices, times out the fake supplier POST at invoice 412 once, then compares (A) a full restart, (B) LangGraph in-memory checkpoint resume, and (C) checkpoint resume with AgentLens diagnosis. Set `INVOICE_COUNT`, `FAIL_INVOICE`, and `RECOVERY_SEED`, or pass `--count`, `--fail-invoice`, and `--seed`; for example, `python examples/long_running_recovery/run_demo.py --count 12 --fail-invoice 7 --seed 17`.
+
+The report is generated from each run in `examples/long_running_recovery/results/results.md` and `results.json`. Wall time, completed invoices, supplier operation counts, and duplicate operations are measured during that execution. The fake model uses a deterministic simulated budget of 20 input and 5 output tokens per invoice, with cost calculated by AgentLens's `gpt-4o-mini` pricing helper; these are not real model usage or billed costs. The timeout is an ambiguous POST side effect, so the diagnosis asks for human review and warns that idempotency must be verified. AgentLens diagnoses and quantifies the failure; it does not perform recovery.
+
+### Seed dashboard examples
+
+To open real timeout and stopped traces in the local dashboard, use PowerShell from the repository root. This demo override runs source from the images, while the default `docker-compose.yml` keeps API and web bind mounts with hot reload. The alternate host port avoids conflicts with a local PostgreSQL installation:
+
+```powershell
+$env:POSTGRES_HOST_PORT = "5433"
+docker compose -f docker-compose.yml -f docker-compose.demo.yml -p agentlens-dashboard up --build -d
+python examples/seed_failure_traces.py
+```
+
+The seed script waits for `/health`, writes both traces through `/v1/ingest` using local-mode auth, then prints dashboard deep links and the timeout trace's Markdown export URL. Open the timeout URL to inspect its `TIMEOUT` diagnosis and POST idempotency warning; open the stopped URL to inspect its guardrail stop report. Stop the isolated stack with `docker compose -f docker-compose.yml -f docker-compose.demo.yml -p agentlens-dashboard down`.
+
 See [CometAPI integration write-up](docs/cometapi-integration/cometapi-integration-writeup.md) for a real end-to-end example with multi-provider fallback and cost tracking.
 
 ---
@@ -387,7 +426,7 @@ By default, AgentLens records prompts, completions, operational metrics, and err
 | `cost_usd` | Estimated USD cost calculated from pricing tables | Computed from token counts |
 | `input` | Prompt messages, input arguments, or user queries | **Captured by default** (configurable) |
 | `output` | Generated completion texts, tool outputs, or return values | **Captured by default** (configurable) |
-| `status` | Operation outcome: `success` or `error` | Set automatically |
+| `status` | Operation outcome: `running`, `success`, `error`, or deliberate `stopped` | Set automatically |
 | `error_type` / `error_message` / `error_stack` | Exception diagnostics when an operation fails | Captured on exceptions |
 
 > [!IMPORTANT]
@@ -425,6 +464,14 @@ For complete details on data transmission and sanitization guarantees, see [Priv
 ## 🔌 API Reference
 
 ### Ingestion
+
+### Failure analysis
+
+`GET /v1/traces/{trace_id}/failure-analysis` returns a deterministic report for failed or stopped traces. The response includes `category`, `root_cause_span_id`, `evidence_span_ids`, `last_successful_span_id`, token and cost totals, repeated-operation counts, and elapsed time. It returns `data: null` when there is no failure evidence. The endpoint uses the same Clerk authentication and project access checks as trace detail.
+
+The report also includes a named root-cause span, human-readable evidence, `time_lost_ms`, side-effect risk, and a suggested action with a reason. `GET /v1/traces/{trace_id}/failure-analysis/export?format=markdown` downloads an incident report; `format=json` downloads the structured report. A tool call that may have changed external state leads to human review with an idempotency check before retry.
+
+Categories are `TIMEOUT`, `RATE_LIMIT`, `INVALID_TOOL_ARGS`, `MODEL_ERROR`, `LOOP_DETECTED`, `REPEATED_TOOL_CALL`, `EXTERNAL_DEPENDENCY`, `STOPPED`, and `UNKNOWN`. Unknown evidence stays `UNKNOWN` rather than relying on a model guess. Tool repetition detection defaults to three identical calls (`FAILURE_REPEAT_THRESHOLD`); sequence-cycle detection defaults to two cycles (`FAILURE_CYCLE_REPEAT_THRESHOLD`).
 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
@@ -487,7 +534,17 @@ All responses follow the envelope format: `{"data": ..., "meta": {...}}`
 
 ## 🧪 Testing & Quality
 
-The test suite includes **59 backend tests** and **29 SDK tests** (88 total) spanning four testing strategies:
+The API and SDK suites cover unit, integration, property, and schema checks.
+
+### Run the complete API suite with its isolated test database
+
+From the repository root, run:
+
+```bash
+docker compose --profile test run --build --rm api-test
+```
+
+Compose starts disposable PostgreSQL and Redis test services, validates migration 002 against pre-existing trace and span rows, then runs the full API suite. The test database uses `agentlens_test` credentials on the internal Compose network and does not share the development database volume. Re-running the command resets only that dedicated test database.
 
 ```bash
 # Run everything

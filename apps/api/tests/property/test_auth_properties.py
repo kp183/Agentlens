@@ -246,6 +246,7 @@ async def test_revoked_key_rejected_after_cache_clear() -> None:
             assert response.status_code == 401
     finally:
         app.dependency_overrides.clear()
+        await engine.dispose()
 
 
 

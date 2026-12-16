@@ -91,6 +91,9 @@ def test_cursor_decode_invalid_raises() -> None:
 # ---------------------------------------------------------------------------
 
 def test_list_traces_requires_auth() -> None:
+    from app.database import get_db
+
+    app.dependency_overrides[get_db] = lambda: AsyncMock()
     with _test_client() as client:
         resp = client.get("/v1/traces", params={"project_id": str(uuid.uuid4())})
     assert resp.status_code == 401
@@ -150,6 +153,37 @@ def test_get_trace_cross_org_returns_403() -> None:
         resp = client.get(f"/v1/traces/{trace.id}")
 
     assert resp.status_code in (403, 404)
+
+
+def test_tenant_cannot_read_another_tenants_failure_analysis() -> None:
+    """A trace ID from another tenant cannot disclose its failure report."""
+    from app.middleware.auth import require_clerk_user
+    from app.database import get_db
+
+    tenant_a_user = _make_user()
+    tenant_b_project = _make_project()
+    tenant_b_trace = _make_trace(tenant_b_project.id)
+
+    mock_db = AsyncMock()
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            MagicMock(scalar_one_or_none=MagicMock(return_value=tenant_b_trace)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=tenant_b_project)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=None)),
+        ]
+    )
+    app.dependency_overrides[require_clerk_user] = lambda: tenant_a_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+
+    with _test_client() as client:
+        response = client.get(f"/v1/traces/{tenant_b_trace.id}/failure-analysis")
+
+    assert response.status_code == 403
+    response_body = response.json()
+    assert response_body["error"]["message"] == "Access denied to this project"
+    assert "data" not in response_body
+    assert "TIMEOUT" not in response.text
+    assert mock_db.execute.await_count == 3
 
 
 # ---------------------------------------------------------------------------

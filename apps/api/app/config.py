@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------ #
     # Maximum ingest requests per minute per API key.
     ingest_rate_limit: int = 1000
+    # Minimum identical tool calls before failure analysis flags repetition.
+    failure_repeat_threshold: int = 3
+    failure_cycle_repeat_threshold: int = 2
 
     # ------------------------------------------------------------------ #
     # Validators                                                           #

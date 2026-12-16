@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +25,33 @@ from app.routers.ws import router as ws_router
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
+
+async def run_migrations() -> None:
+    """Apply pending migrations when the development server starts."""
+    if settings.environment != "development":
+        return
+
+    import asyncio
+    from alembic import command
+    from alembic.config import Config
+
+    logger.info("Running Alembic migrations (environment=development)...")
+    try:
+        alembic_cfg = Config("alembic.ini")
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, command.upgrade, alembic_cfg, "head")
+        logger.info("Alembic migrations complete.")
+    except Exception as exc:
+        logger.error("Migration failed: %s", exc)
+        raise
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Run development migrations once before serving requests."""
+    await run_migrations()
+    yield
+
 if settings.local_mode:
     import logging
     logging.getLogger("agentlens").warning(
@@ -33,6 +62,7 @@ if settings.local_mode:
 app = FastAPI(
     title="AgentLens API",
     version=settings.api_version,
+    lifespan=lifespan,
     docs_url="/docs" if settings.environment != "production" else None,
     redoc_url="/redoc" if settings.environment != "production" else None,
     openapi_url="/openapi.json" if settings.environment != "production" else None,
@@ -154,27 +184,6 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
 
 
 # ── Startup ───────────────────────────────────────────────────────────────────
-
-
-@app.on_event("startup")
-async def run_migrations() -> None:
-    """Run Alembic migrations on startup in development mode."""
-    if settings.environment != "development":
-        return
-
-    import asyncio
-    from alembic import command
-    from alembic.config import Config
-
-    logger.info("Running Alembic migrations (environment=development)...")
-    try:
-        alembic_cfg = Config("alembic.ini")
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, command.upgrade, alembic_cfg, "head")
-        logger.info("Alembic migrations complete.")
-    except Exception as exc:
-        logger.error("Migration failed: %s", exc)
-        raise
 
 
 # ── Routers ───────────────────────────────────────────────────────────────────

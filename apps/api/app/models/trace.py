@@ -34,7 +34,7 @@ class Trace(Base):
         nullable=False,
     )
     name: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    # "running" | "success" | "error"
+    # "running" | "success" | "error" | "stopped"
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="running")
 
     # Timing
@@ -82,7 +82,7 @@ class Trace(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('running', 'success', 'error')",
+            "status IN ('running', 'success', 'error', 'stopped')",
             name="ck_traces_status",
         ),
         # Primary query index: list traces for a project ordered by start time

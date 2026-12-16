@@ -1,122 +1,78 @@
-"""AgentLens + Pathlayer Loop Guardrail Integration Demo.
-
-Demonstrates runtime loop detection via Pathlayer with full observability
-in AgentLens. Replays Pathlayer's demo_loop scenario: an agent repeating
-alternating file inspection calls without progressing is stopped cleanly.
-Each tool event is traced as an AgentLens span, and Pathlayer's post-mortem
-is captured in a final pathlayer:STOP span.
-"""
+"""Persist a Pathlayer run, then import its scope into AgentLens once."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Iterator
+import os
+import uuid
+from dataclasses import replace
+from pathlib import Path
 
 import agentlens as al
-from pathlayer import Pipeline
-from pathlayer.detectors.loop import LoopDetector
-from pathlayer.events import ToolEvent
-from pathlayer.policies import Action, Actuator, wire
-from pathlayer.postmortem import PostMortem
+from agentlens.importers import import_pathlayer_state
+
+try:
+    from pathlayer import build_pipeline
+    from pathlayer.config import PathlayerConfig
+    from pathlayer.events import ToolEvent
+    from pathlayer.policies import Action, OverrideRule
+    from pathlayer.store import SQLiteStateStore
+except ImportError as exc:
+    raise SystemExit("Install the demo extra with `pip install -e 'packages/python-sdk[dev]'` (or `pip install agentlens-py[pathlayer]`).") from exc
 
 
-@dataclass
-class RunControl:
-    """Cooperative drain flag toggled by Pathlayer Actuator."""
-
-    stopped: bool = False
-    reason: str = ""
-
-
-class DemoActuator(Actuator):
-    """Actuator that requests a cooperative drain on Action.STOP."""
-
-    def __init__(self, control: RunControl) -> None:
-        self._control = control
-
-    def apply(self, action: Action, post_mortem: PostMortem | None) -> None:
-        if action is not Action.STOP:
-            return
-        self._control.stopped = True
-        self._control.reason = post_mortem.reason if post_mortem is not None else "stop"
-
-
-def looping_agent() -> Iterator[ToolEvent]:
-    """Agent stuck in a loop alternating list_dir and read_file on src/main.py."""
-    step = 0
-    while True:
-        for tool in ("list_dir", "read_file"):
-            yield ToolEvent(tool=tool, args={"path": "src/main.py"}, ts=float(step))
-            step += 1
-
-
-def _triggering_detector(pm: PostMortem) -> str:
-    if not pm.signals:
-        return "?"
-    return max(pm.signals, key=lambda s: s.confidence).name
-
-
-@al.trace(name="Pathlayer Loop Demo")
-def run_loop_scenario() -> tuple[Pipeline, RunControl]:
-    """Execute looping agent guarded by Pathlayer, tracing each step in AgentLens."""
-    pipeline = Pipeline([LoopDetector()])
-    control = RunControl()
-    sink = wire(pipeline, DemoActuator(control))
-
-    for event in looping_agent():
-        # Handle each tool event inside an AgentLens span (name = tool name, input = args)
-        with al.span(name=event.tool, span_type="tool") as s:
-            s.set_input(event.args)
-            sink(event)
-            s.set_output({"status": "executed"})
-
-        if control.stopped:
-            break
-
-    # When Pathlayer's STOP fires, record post-mortem in metadata, output, and mark error status
-    if control.stopped and pipeline.post_mortem is not None:
-        pm = pipeline.post_mortem
-        post_mortem_data = {
-            "reason": pm.reason,
-            "triggering_detector": _triggering_detector(pm),
-            "action_index": pm.stopped_at_index + 1,
-            "events_processed": pm.events_processed,
-        }
-        with al.span(name="pathlayer:STOP", span_type="custom") as s:
-            s.set_metadata(post_mortem_data)
-            s.set_output(post_mortem_data)
-            s.set_status("error", f"Pathlayer STOP: {pm.reason}")
-
-    return pipeline, control
+def run_loop_scenario(state_db: Path, scope_id: str) -> int:
+    """Record repeated fake tool calls in Pathlayer's durable SQLite store."""
+    state_db.parent.mkdir(parents=True, exist_ok=True)
+    store = SQLiteStateStore(state_db)
+    config = PathlayerConfig()
+    config.detectors = replace(
+        config.detectors,
+        retry=replace(config.detectors.retry, enabled=False),
+        budget=replace(config.detectors.budget, enabled=False),
+    )
+    config.policy = replace(
+        config.policy,
+        overrides={**config.policy.overrides, "loop": OverrideRule(0.1, Action.STOP)},
+    )
+    pipeline = build_pipeline(config, state_key=scope_id, store=store)
+    count = 0
+    stopped = False
+    try:
+        for count in range(1, 21):
+            event = ToolEvent(
+                tool="read_file" if count % 2 else "list_dir",
+                args={"path": "src/main.py"},
+                ts=1_800_000_000.0 + count,
+            )
+            action = pipeline.process(event, event_id=f"{scope_id}:{count}")
+            if action is Action.STOP:
+                stopped = True
+                break
+        pipeline.close("stopped" if stopped else "completed")
+    finally:
+        store.close()
+    return count
 
 
 def main() -> None:
-    print("=" * 60)
-    print("AgentLens + Pathlayer Integration Demo")
-    print("=" * 60)
+    state_db = Path(os.environ.get("PATHLAYER_STATE_DB", ".pathlayer/state.db"))
+    scope_id = os.environ.get("PATHLAYER_SCOPE_ID", f"agentlens-demo-{uuid.uuid4().hex}")
+    processed = run_loop_scenario(state_db, scope_id)
 
-    # Initialize AgentLens SDK
-    client = al.init(api_key="local-dev-key", base_url="http://localhost:8000")
-
-    pipeline, control = run_loop_scenario()
-    
-    # Flush buffered spans and wait for background worker thread to finish ingestion
+    client = al.init(
+        api_key=os.environ.get("AGENTLENS_API_KEY", "local-dev-key"),
+        base_url=os.environ.get("AGENTLENS_BASE_URL", "http://localhost:8000"),
+    )
+    imported = import_pathlayer_state(state_db, scope_id, client=client)
     al.flush()
     if client is not None:
         client.stop()
 
-    pm = pipeline.post_mortem
-    if pm is not None:
-        print(f"\n[Pathlayer] STOP triggered after {pm.events_processed} actions.")
-        print(f"  Reason:              {pm.reason}")
-        print(f"  Triggering detector: {_triggering_detector(pm)}")
-        print(f"  Stopped at action:   {pm.stopped_at_index + 1}")
-        print(f"  Drain requested:     {control.stopped}")
-    else:
-        print("\n[Pathlayer] No intervention triggered.")
-
-    print("\nTrace successfully ingested into AgentLens at http://localhost:8000")
-    print("View visualization at http://localhost:3000\n")
+    print(f"Pathlayer state DB: {state_db}")
+    print(f"Imported scope:     {imported.scope_id}")
+    print(f"Recorded events:    {processed}")
+    print(f"AgentLens trace:    {imported.trace_id}")
+    print("View the stopped trace at http://localhost:3000")
 
 
 if __name__ == "__main__":

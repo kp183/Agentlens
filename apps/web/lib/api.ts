@@ -28,7 +28,7 @@ export interface Trace {
   id: string;
   project_id: string;
   name: string;
-  status: "running" | "success" | "error";
+  status: "running" | "success" | "error" | "stopped";
   started_at: string;
   ended_at?: string;
   duration_ms?: number;
@@ -49,7 +49,7 @@ export interface Span {
   parent_span_id?: string;
   name: string;
   span_type: string;
-  status: "running" | "success" | "error";
+  status: "running" | "success" | "error" | "stopped";
   started_at: string;
   ended_at?: string;
   duration_ms?: number;
@@ -92,6 +92,41 @@ export interface TraceDiffResult {
   total_tokens_diff: number;
   span_count_diff: number;
   span_diffs: SpanDiff[];
+}
+
+export type SuggestedAction = "RETRY" | "WAIT_FOR_DEPENDENCY" | "FIX_INPUT" | "HUMAN_REVIEW" | "STOP";
+
+export interface FailureEvidence {
+  span_id: string;
+  name: string;
+  description: string;
+}
+
+export interface FailureAnalysis {
+  category: string;
+  root_cause_span_id: string;
+  root_cause_span: {
+    id: string;
+    name: string;
+    span_type: string;
+    status: string;
+    error_type?: string | null;
+    error_message?: string | null;
+  };
+  evidence_span_ids: string[];
+  evidence: FailureEvidence[];
+  last_successful_span_id?: string | null;
+  last_successful_span?: { id: string; name: string } | null;
+  tokens_spent: number;
+  cost_spent_usd: number;
+  wasted_tokens: number;
+  wasted_cost_usd: number;
+  time_elapsed_ms: number;
+  time_lost_ms: number;
+  repeated_operations: number;
+  side_effect_risk: boolean;
+  suggested_action: SuggestedAction;
+  suggested_action_reason: string;
 }
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || (typeof window !== "undefined" ? window.location.origin.replace(":3000", ":8000") : "http://localhost:8000");
@@ -224,6 +259,18 @@ export const api = {
 
   async getTraceSpans(traceId: string, token: string): Promise<{ data: SpanNode[]; meta: { total: number } }> {
     return request(`/v1/traces/${traceId}/spans`, token);
+  },
+
+  async getFailureAnalysis(traceId: string, token: string): Promise<{ data: FailureAnalysis | null; meta: any }> {
+    return request(`/v1/traces/${traceId}/failure-analysis`, token);
+  },
+
+  async exportFailureAnalysis(traceId: string, token: string, format: "json" | "markdown"): Promise<Blob> {
+    const response = await fetch(`${BASE_URL}/v1/traces/${traceId}/failure-analysis/export?format=${format}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw new Error(`Failure autopsy export failed: ${response.statusText}`);
+    return response.blob();
   },
 
   async diffTraces(baseTraceId: string, targetTraceId: string, token: string): Promise<{ data: TraceDiffResult; meta: any }> {

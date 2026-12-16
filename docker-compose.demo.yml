@@ -1,0 +1,8 @@
+services:
+  # The demo runs source from the image to avoid Windows bind-mount startup delays.
+  api:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    volumes: !reset []
+
+  web:
+    volumes: !reset []
