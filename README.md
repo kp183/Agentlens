@@ -338,15 +338,15 @@ The report is generated from each run in `examples/long_running_recovery/results
 
 ### Seed dashboard examples
 
-To open real timeout and stopped traces in the local dashboard, use PowerShell from the repository root. The alternate host port avoids conflicts with a local PostgreSQL installation:
+To open real timeout and stopped traces in the local dashboard, use PowerShell from the repository root. This demo override runs source from the images, while the default `docker-compose.yml` keeps API and web bind mounts with hot reload. The alternate host port avoids conflicts with a local PostgreSQL installation:
 
 ```powershell
 $env:POSTGRES_HOST_PORT = "5433"
-docker compose -p agentlens-dashboard up --build -d
+docker compose -f docker-compose.yml -f docker-compose.demo.yml -p agentlens-dashboard up --build -d
 python examples/seed_failure_traces.py
 ```
 
-The seed script waits for `/health`, writes both traces through `/v1/ingest` using local-mode auth, then prints dashboard deep links and the timeout trace's Markdown export URL. Open the timeout URL to inspect its `TIMEOUT` diagnosis and POST idempotency warning; open the stopped URL to inspect its guardrail stop report. Stop the isolated stack with `docker compose -p agentlens-dashboard down`.
+The seed script waits for `/health`, writes both traces through `/v1/ingest` using local-mode auth, then prints dashboard deep links and the timeout trace's Markdown export URL. Open the timeout URL to inspect its `TIMEOUT` diagnosis and POST idempotency warning; open the stopped URL to inspect its guardrail stop report. Stop the isolated stack with `docker compose -f docker-compose.yml -f docker-compose.demo.yml -p agentlens-dashboard down`.
 
 See [CometAPI integration write-up](docs/cometapi-integration/cometapi-integration-writeup.md) for a real end-to-end example with multi-provider fallback and cost tracking.
 

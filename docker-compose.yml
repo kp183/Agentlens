@@ -75,7 +75,7 @@ services:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
       - "8000:8000"
     working_dir: /app
@@ -104,6 +104,10 @@ services:
     ports:
       - "3000:3000"
     working_dir: /app
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+      - /app/.next
     environment:
       NEXT_PUBLIC_LOCAL_MODE: "true"
       NEXT_PUBLIC_API_URL: http://localhost:8000
